@@ -62,6 +62,23 @@ func safeMemoryID(raw string) string {
 	return id
 }
 
+func memoryBody(content string) string {
+	lines := strings.Split(content, "\n")
+	var body []string
+	seenBody := false
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if !seenBody {
+			if strings.HasPrefix(trimmed, "# ") || strings.HasPrefix(strings.ToLower(trimmed), "category:") || strings.HasPrefix(strings.ToLower(trimmed), "importance:") || strings.HasPrefix(strings.ToLower(trimmed), "tags:") || trimmed == "" {
+				continue
+			}
+			seenBody = true
+		}
+		body = append(body, line)
+	}
+	return strings.TrimSpace(strings.Join(body, "\n"))
+}
+
 func normalizeMemoryText(s string) string {
 	var b strings.Builder
 	space := false
@@ -132,7 +149,7 @@ func (t *MemoryTool) Execute(ctx context.Context, raw json.RawMessage) (ToolResu
 		// Avoid creating another entry when the exact same fact already exists.
 		normalized := normalizeMemoryText(body)
 		for _, existing := range t.Manager.Entries() {
-			if existing.ID != id && normalized != "" && normalizeMemoryText(existing.Content) == normalized {
+			if existing.ID != id && normalized != "" && normalizeMemoryText(memoryBody(existing.Content)) == normalized {
 				return ToolResult{Output: fmt.Sprintf("Equivalent memory already exists as %q; no duplicate was created.", existing.Title)}, nil
 			}
 		}

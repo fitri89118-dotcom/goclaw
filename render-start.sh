@@ -51,6 +51,10 @@ cat > "$CONFIG_PATH" <<EOF
     "cli": { "enabled": false, "interactive": false }
   },
   "memory": { "enabled": true, "maxEntries": 100 },
+  "cortex": {
+    "enabled": true,
+    "dbPath": "/home/goclaw/.goclaw/brain.db"
+  },
   "heartbeat": { "enabled": false },
   "security": {
     "execApprovals": { "level": "deny" },

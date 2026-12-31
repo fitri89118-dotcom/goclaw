@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: goclaw
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GATEWAY_AUTH_TOKEN
+        generateValue: true

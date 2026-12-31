@@ -94,6 +94,9 @@ func (s *Store) Load(agentID, key string) (*Session, error) {
 		return nil, fmt.Errorf("read session file: %w", err)
 	}
 
+	if s.remote != nil && len(sess.entries) > 0 {
+		if err := s.remote.save(sess); err != nil { slog.Warn("initial Supabase session backup failed", "agent", agentID, "key", key, "error", err) }
+	}
 	return sess, nil
 }
 

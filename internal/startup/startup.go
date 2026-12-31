@@ -171,6 +171,23 @@ type Options struct {
 	ConnectTimeout time.Duration
 }
 
+
+ // cronNotifyOutput delivers completed scheduled reports to the configured Telegram chat.
+ // Set TELEGRAM_NOTIFY_CHAT_ID in the hosting environment to enable notifications.
+ func cronNotifyOutput(sender *gateway.ChannelManager) cron.OutputFunc {
+ 	return func(jobName, response string) {
+ 		chatID := strings.TrimSpace(os.Getenv("TELEGRAM_NOTIFY_CHAT_ID"))
+ 		if chatID == "" {
+ 			slog.Warn("scheduled report completed but TELEGRAM_NOTIFY_CHAT_ID is not set", "job", jobName)
+ 			return
+ 		}
+ 		message := fmt.Sprintf("📡 GoClaw Monitor — %s\n\n%s", jobName, response)
+ 		if err := sender.SendToChannel(context.Background(), "telegram", chatID, message); err != nil {
+ 			slog.Error("failed to deliver scheduled Telegram report", "job", jobName, "error", err)
+ 		}
+ 	}
+ }
+
 // StartGateway starts the full gateway server and returns the result.
 // The caller is responsible for calling Result.Cleanup() on shutdown and
 // starting the HTTP server via Result.Server.Start() in a goroutine.
@@ -409,6 +426,7 @@ func StartGateway(configPath, version string, opts ...Options) (*Result, error) 
 				Schedule: cronJob.Schedule,
 				Prompt:   jobPrompt,
 				AgentFn:  agentFn,
+				OutputFn: cronNotifyOutput(chanMgr),
 			})
 		}
 	}
@@ -416,6 +434,7 @@ func StartGateway(configPath, version string, opts ...Options) (*Result, error) 
 	cronAdapter := &CronSchedulerAdapter{
 		Scheduler: cronScheduler,
 		Ctx:       ctx,
+		OutputFn:  cronNotifyOutput(chanMgr),
 		AgentFactory: func(jobName string) func(context.Context, string) (string, error) {
 			return func(ctx context.Context, prompt string) (string, error) {
 				defaultCfg := cfg.Agents.List[0]

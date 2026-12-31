@@ -42,9 +42,10 @@ type MessageData struct {
 
 // ToolCallData holds a tool call's details.
 type ToolCallData struct {
-	Tool  string          `json:"tool"`
-	ID    string          `json:"id"`
-	Input json.RawMessage `json:"input"`
+	Tool             string          `json:"tool"`
+	ID               string          `json:"id"`
+	Input            json.RawMessage `json:"input"`
+	ThoughtSignature []byte          `json:"thought_signature,omitempty"`
 }
 
 // ToolResultData holds the result of a tool call.
@@ -249,11 +250,12 @@ func AssistantMessageEntry(text string) SessionEntry {
 }
 
 // ToolCallEntry creates a tool call entry.
-func ToolCallEntry(toolCallID, toolName string, input json.RawMessage) SessionEntry {
+func ToolCallEntry(toolCallID, toolName string, input json.RawMessage, thoughtSignature []byte) SessionEntry {
 	data, _ := json.Marshal(ToolCallData{
-		Tool:  toolName,
-		ID:    toolCallID,
-		Input: input,
+		Tool:             toolName,
+		ID:               toolCallID,
+		Input:            input,
+		ThoughtSignature: thoughtSignature,
 	})
 	return SessionEntry{
 		Type: EntryTypeToolCall,

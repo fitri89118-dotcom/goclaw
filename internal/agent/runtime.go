@@ -184,7 +184,7 @@ func (r *Runtime) Run(ctx context.Context, userMsg string, images []llm.ImageCon
 
 			// Save tool calls to session
 			for _, tc := range toolCalls {
-				r.Session.Append(session.ToolCallEntry(tc.ID, tc.Name, tc.Input))
+				r.Session.Append(session.ToolCallEntry(tc.ID, tc.Name, tc.Input, tc.ThoughtSignature))
 			}
 
 			// Execute tools

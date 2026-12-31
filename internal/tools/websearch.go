@@ -11,7 +11,8 @@ import (
 	"time"
 )
 
-const searchTimeout = 15 * time.Second
+const searchTimeout = 24 * time.Second
+const searchProviderTimeout = 10 * time.Second
 
 // WebSearchTool searches the web and returns results.
 // Uses DuckDuckGo's HTML search (no API key required).
@@ -95,33 +96,77 @@ type searchResult struct {
 	Snippet string
 }
 
-// duckDuckGoSearch performs a search using DuckDuckGo's HTML interface
-// and extracts results. No API key required.
+// duckDuckGoSearch tries independent public HTML search providers.
+// It deliberately avoids browser automation and API keys to stay lightweight.
 func duckDuckGoSearch(ctx context.Context, query string, maxResults int) ([]searchResult, error) {
-	searchURL := "https://html.duckduckgo.com/html/?q=" + url.QueryEscape(query)
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, searchURL, nil)
-	if err != nil {
-		return nil, err
+	providers := []struct {
+		name string
+		url  string
+		parse func(string, int) []searchResult
+	}{
+		{"DuckDuckGo", "https://html.duckduckgo.com/html/?q=" + url.QueryEscape(query), parseDDGResults},
+		{"Bing", "https://www.bing.com/search?q=" + url.QueryEscape(query), parseBingResults},
 	}
-	req.Header.Set("User-Agent", "GoClaw/1.0 (AI Agent Gateway)")
-
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, err
+	var failures []string
+	for _, provider := range providers {
+		providerCtx, cancel := context.WithTimeout(ctx, searchProviderTimeout)
+		req, err := http.NewRequestWithContext(providerCtx, http.MethodGet, provider.url, nil)
+		if err != nil {
+			cancel()
+			failures = append(failures, provider.name+": "+err.Error())
+			continue
+		}
+		req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; GoClaw/1.0; +https://github.com/sausheong/goclaw)")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			cancel()
+			failures = append(failures, provider.name+": "+err.Error())
+			continue
+		}
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024))
+		resp.Body.Close()
+		cancel()
+		if readErr != nil {
+			failures = append(failures, provider.name+": "+readErr.Error())
+			continue
+		}
+		if resp.StatusCode != http.StatusOK {
+			failures = append(failures, fmt.Sprintf("%s: HTTP %d", provider.name, resp.StatusCode))
+			continue
+		}
+		results := provider.parse(string(body), maxResults)
+		if len(results) > 0 {
+			return results, nil
+		}
+		failures = append(failures, provider.name+": no parseable results")
 	}
-	defer resp.Body.Close()
+	return nil, fmt.Errorf("all search providers failed: %s", strings.Join(failures, "; "))
+}
 
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("search returned HTTP %d", resp.StatusCode)
+// parseBingResults extracts organic results from Bing's lightweight HTML markup.
+func parseBingResults(html string, maxResults int) []searchResult {
+	var results []searchResult
+	remaining := html
+	for len(results) < maxResults {
+		idx := strings.Index(remaining, `class="b_algo"`)
+		if idx < 0 { break }
+		remaining = remaining[idx:]
+		end := strings.Index(remaining, `</li>`)
+		if end < 0 { break }
+		item := remaining[:end]
+		h2 := strings.Index(item, "<h2")
+		if h2 >= 0 { item = item[h2:] }
+		href := extractAttr(item, "href")
+		title := extractTagText(item, "a")
+		snippet := ""
+		if p := strings.Index(item, "<p"); p >= 0 { snippet = extractTagText(item[p:], "p") }
+		parsed, err := url.Parse(href)
+		if err == nil && parsed != nil && (parsed.Scheme == "https" || parsed.Scheme == "http") && title != "" {
+			results = append(results, searchResult{Title: cleanHTMLText(title), URL: href, Snippet: cleanHTMLText(snippet)})
+		}
+		remaining = remaining[end+5:]
 	}
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1*1024*1024))
-	if err != nil {
-		return nil, err
-	}
-
-	return parseDDGResults(string(body), maxResults), nil
+	return results
 }
 
 // parseDDGResults extracts search results from DuckDuckGo's HTML response.

@@ -60,6 +60,11 @@ func (s *Scheduler) Add(job Job) error {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for _, existing := range s.jobs {
+		if existing.Name == job.Name {
+			return fmt.Errorf("job %q already exists", job.Name)
+		}
+	}
 	s.jobs = append(s.jobs, job)
 	return nil
 }
@@ -69,15 +74,19 @@ func (s *Scheduler) Start(ctx context.Context) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	ctx, cancel := context.WithCancel(ctx)
-	s.ctx = ctx
-	s.cancel = cancel
+	// AddJob may call Start repeatedly as users create tasks. Reuse the
+	// existing live scheduler context instead of orphaning earlier jobs.
+	if s.ctx == nil || s.ctx.Err() != nil {
+		ctx, cancel := context.WithCancel(ctx)
+		s.ctx = ctx
+		s.cancel = cancel
+	}
 
 	for _, job := range s.jobs {
 		if _, exists := s.running[job.Name]; exists {
-			continue // already running
+			continue // already running or paused
 		}
-		s.startJobLocked(ctx, job)
+		s.startJobLocked(s.ctx, job)
 	}
 
 	slog.Info("cron scheduler started", "jobs", len(s.running))

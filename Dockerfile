@@ -10,6 +10,9 @@ RUN git clone --depth 1 https://github.com/sausheong/cortex.git /cortex
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
+
+# Reconcile module metadata with the complete source tree before compiling.
+RUN go mod tidy
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /goclaw ./cmd/goclaw
 
 # Minimal runtime image for Render Free.

@@ -311,6 +311,33 @@ func (cm *ChannelManager) handleMessage(ctx context.Context, ch channel.Channel,
 		Cortex:       cm.cortex,
 	}
 
+	// Keep Telegram's typing indicator alive while the agent is working.
+	// Telegram typing actions expire after a few seconds, so refresh periodically.
+	chatIDForTyping := msg.AccountID
+	if chatIDForTyping == "" {
+		chatIDForTyping = msg.SenderID
+	}
+	typingCtx, stopTyping := context.WithCancel(ctx)
+	defer stopTyping()
+	if typingChannel, ok := ch.(interface {
+		SendTyping(context.Context, string) error
+	}); ok && ch.Name() == "telegram" {
+		go func() {
+			ticker := time.NewTicker(4 * time.Second)
+			defer ticker.Stop()
+			for {
+				if err := typingChannel.SendTyping(typingCtx, chatIDForTyping); err != nil {
+					slog.Debug("telegram typing indicator failed", "error", err)
+				}
+				select {
+				case <-typingCtx.Done():
+					return
+				case <-ticker.C:
+				}
+			}
+		}()
+	}
+
 	slog.Info("processing message",
 		"channel", ch.Name(),
 		"sender", msg.SenderID,

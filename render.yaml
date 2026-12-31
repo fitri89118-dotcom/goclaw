@@ -4,6 +4,8 @@ services:
     runtime: docker
     plan: free
     region: singapore
+    numInstances: 1
+    maxShutdownDelaySeconds: 120
     healthCheckPath: /health
     envVars:
       - key: PORT

@@ -171,6 +171,25 @@ func (t *TelegramChannel) sendChunked(ctx context.Context, b *bot.Bot, chatID in
 	return nil
 }
 
+// SendTyping asks Telegram to show the typing indicator for this chat.
+func (t *TelegramChannel) SendTyping(ctx context.Context, chatID string) error {
+	t.mu.Lock()
+	b := t.bot
+	t.mu.Unlock()
+	if b == nil {
+		return fmt.Errorf("telegram bot not connected")
+	}
+	id, err := strconv.ParseInt(chatID, 10, 64)
+	if err != nil {
+		return fmt.Errorf("invalid chat ID %q: %w", chatID, err)
+	}
+	_, err = b.SendChatAction(ctx, &bot.SendChatActionParams{
+		ChatID: id,
+		Action: models.ChatActionTyping,
+	})
+	return err
+}
+
 func (t *TelegramChannel) Receive() <-chan InboundMessage {
 	return t.inbound
 }

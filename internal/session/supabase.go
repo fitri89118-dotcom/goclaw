@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -22,7 +23,7 @@ type supabaseSessionStore struct {
 func newSupabaseSessionStore() *supabaseSessionStore {
 	baseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("SUPABASE_URL")), "/")
 	apiKey := strings.TrimSpace(os.Getenv("SUPABASE_SERVICE_ROLE_KEY"))
-	if baseURL == "" || apiKey == "" { return nil }
+	if baseURL == "" || apiKey == "" { slog.Warn("Supabase session persistence disabled: SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY is missing"); return nil }
 	return &supabaseSessionStore{baseURL: baseURL, apiKey: apiKey, client: &http.Client{Timeout: 8 * time.Second}}
 }
 

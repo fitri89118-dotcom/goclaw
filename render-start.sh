@@ -30,7 +30,7 @@ cat > "$CONFIG_PATH" <<EOF
         "sandbox": "none",
         "maxTurns": 8,
         "tools": {
-          "allow": ["web_search", "web_fetch", "read_file"]
+          "allow": ["web_search", "web_fetch", "read_file", "cron", "send_message"]
         }
       }
     ]

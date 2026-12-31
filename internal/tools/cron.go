@@ -45,7 +45,7 @@ func (t *CronTool) Description() string {
 - "add": Schedule a new recurring job. Requires "name" (unique identifier), "schedule" (Go duration string like "30m", "1h", "24h"), and "prompt" (the instruction to execute each interval).
 - "remove": Stop and remove a scheduled job. Requires "name".
 - "list": List all currently scheduled jobs.
-Use this to set up automated checks, reminders, or periodic tasks.`
+Use this to set up automated checks, reminders, or periodic tasks. Jobs are saved locally for best-effort restoration after process restarts; on ephemeral hosting such as Render Free they can be lost on redeploy. They only execute while the service process is awake. Telegram delivery requires TELEGRAM_NOTIFY_CHAT_ID to be configured in the host environment. Schedules are elapsed intervals (for example 24h), not exact wall-clock times.`
 }
 
 func (t *CronTool) Parameters() json.RawMessage {

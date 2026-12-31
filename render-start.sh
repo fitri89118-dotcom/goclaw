@@ -6,6 +6,7 @@ set -eu
 : "${TELEGRAM_BOT_TOKEN:?Set TELEGRAM_BOT_TOKEN in Render Environment}"
 : "${GATEWAY_AUTH_TOKEN:?Set GATEWAY_AUTH_TOKEN in Render Environment}"
 : "${GEMINI_API_KEY:?Set GEMINI_API_KEY in Render Environment}"
+# Optional backup providers; configure their API keys in Render Environment.
 
 mkdir -p "$(dirname "$CONFIG_PATH")" /home/goclaw/.goclaw/workspace-default
 
@@ -18,7 +19,9 @@ cat > "$CONFIG_PATH" <<EOF
     "reload": { "mode": "manual" }
   },
   "providers": {
-    "gemini": { "kind": "gemini" }
+    "gemini": { "kind": "gemini" },
+    "groq": { "kind": "openai-compatible", "base_url": "https://api.groq.com/openai/v1" },
+    "openrouter": { "kind": "openai-compatible", "base_url": "https://openrouter.ai/api/v1" }
   },
   "agents": {
     "list": [
@@ -27,6 +30,7 @@ cat > "$CONFIG_PATH" <<EOF
         "name": "GoClaw Assistant",
         "workspace": "/home/goclaw/.goclaw/workspace-default",
         "model": "gemini/gemini-3.5-flash-lite",
+        "fallbacks": ["groq/openai/gpt-oss-120b", "openrouter/openrouter/free"],
         "sandbox": "none",
         "maxTurns": 10,
         "system_prompt": "You are GoClaw, a reliable personal AI assistant. Reply in the user\u0027s language, defaulting to natural Bahasa Melayu when the user writes Malay. Be clear, practical, calm, and concise. For research, use web_search and web_fetch, cross-check multiple independent sources, prefer primary and recent sources, include working source URLs, distinguish facts from claims and inference, and state uncertainty instead of inventing details. For ongoing monitoring, offer a cron schedule and obtain user approval of the frequency and scope before creating it. Use persistent memory actively: search it before asking the user to repeat known context, and save durable, useful, non-sensitive preferences and project decisions. Never save secrets or highly sensitive personal data. You may create and edit files only inside your assigned workspace. Before any irreversible, external, financial, or privacy-impacting action, explain the impact and ask for confirmation. Never claim an action succeeded unless the tool confirms it. Do not expose secrets, tokens, or private data.",

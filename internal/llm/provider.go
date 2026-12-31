@@ -37,9 +37,10 @@ type Message struct {
 
 // ToolCall represents a tool invocation requested by the LLM.
 type ToolCall struct {
-	ID    string          `json:"id"`
-	Name  string          `json:"name"`
-	Input json.RawMessage `json:"input"`
+	ID              string          `json:"id"`
+	Name            string          `json:"name"`
+	Input           json.RawMessage `json:"input"`
+	ThoughtSignature []byte          `json:"thought_signature,omitempty"`
 }
 
 // ToolDef defines a tool for the LLM.

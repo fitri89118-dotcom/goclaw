@@ -314,7 +314,7 @@ func (s *Store) persistLocal(sess *Session) {
 		data, err := json.Marshal(entry)
 		if err != nil { continue }
 		_, _ = w.Write(data)
-		_ = w.WriteByte('\\n')
+		_ = w.WriteByte('\n')
 	}
 	_ = w.Flush()
 }

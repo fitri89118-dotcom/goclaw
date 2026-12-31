@@ -104,6 +104,11 @@ func (r *Runtime) Run(ctx context.Context, userMsg string, images []llm.ImageCon
 				if extra := memory.FormatForPrompt(memEntries); extra != "" {
 					systemPrompt += extra
 				}
+				// Build a compact graph from saved categories/tags. This stays
+				// local and lightweight, and labels shared-tag links explicitly.
+				if graph := r.Memory.GraphContext(userMsg, 5); graph != "" {
+					systemPrompt += graph
+				}
 			}
 
 			// Inject Cortex knowledge graph context

@@ -49,7 +49,7 @@ cat > "$CONFIG_PATH" <<EOF
   "heartbeat": { "enabled": false },
   "security": {
     "execApprovals": { "level": "deny" },
-    "dmPolicy": { "unknownSenders": "ignore" },
+    "dmPolicy": { "unknownSenders": "respond" },
     "groupPolicy": { "requireMention": true }
   }
 }

@@ -126,6 +126,11 @@ func (s *Store) AppendEntry(sess *Session, entry SessionEntry) {
 	if _, err := f.Write(data); err != nil {
 		slog.Error("failed to write session entry", "error", err)
 	}
+	if s.remote != nil {
+		if err := s.remote.save(sess); err != nil {
+			slog.Error("Supabase session backup failed", "agent", sess.AgentID, "key", sess.Key, "error", err)
+		}
+	}
 }
 
 // Create creates an empty session file on disk so it shows up in List.
@@ -289,4 +294,27 @@ func (s *Store) Rewrite(sess *Session) {
 	if err := w.Flush(); err != nil {
 		slog.Error("failed to flush session file", "error", err)
 	}
+	if s.remote != nil {
+		if err := s.remote.save(sess); err != nil {
+			slog.Error("Supabase session rewrite backup failed", "agent", sess.AgentID, "key", sess.Key, "error", err)
+		}
+	}
+}
+
+// persistLocal writes a remote snapshot to the local cache without invoking
+// the remote persistence path again.
+func (s *Store) persistLocal(sess *Session) {
+	dir := s.sessionDir(sess.AgentID)
+	if err := os.MkdirAll(dir, 0o755); err != nil { return }
+	f, err := os.Create(s.sessionPath(sess.AgentID, sess.Key))
+	if err != nil { return }
+	defer f.Close()
+	w := bufio.NewWriter(f)
+	for _, entry := range sess.Entries() {
+		data, err := json.Marshal(entry)
+		if err != nil { continue }
+		_, _ = w.Write(data)
+		_ = w.WriteByte('\\n')
+	}
+	_ = w.Flush()
 }

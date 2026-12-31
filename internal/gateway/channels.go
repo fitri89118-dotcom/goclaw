@@ -333,16 +333,21 @@ func (cm *ChannelManager) handleMessage(ctx context.Context, ch channel.Channel,
 		SendTyping(context.Context, string) error
 	}); ok && ch.Name() == "telegram" {
 		go func() {
+			// Send immediately so users see activity without waiting for the
+			// first refresh interval, then refresh before Telegram's action expires.
+			if err := typingChannel.SendTyping(typingCtx, chatIDForTyping); err != nil {
+				slog.Debug("telegram initial typing indicator failed", "error", err)
+			}
 			ticker := time.NewTicker(4 * time.Second)
 			defer ticker.Stop()
 			for {
-				if err := typingChannel.SendTyping(typingCtx, chatIDForTyping); err != nil {
-					slog.Debug("telegram typing indicator failed", "error", err)
-				}
 				select {
 				case <-typingCtx.Done():
 					return
 				case <-ticker.C:
+					if err := typingChannel.SendTyping(typingCtx, chatIDForTyping); err != nil {
+						slog.Debug("telegram typing indicator refresh failed", "error", err)
+					}
 				}
 			}
 		}()

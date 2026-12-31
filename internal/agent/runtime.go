@@ -195,7 +195,7 @@ func (r *Runtime) Run(ctx context.Context, userMsg string, images []llm.ImageCon
 					return
 				}
 
-				slog.Debug("executing tool", "tool", tc.Name, "id", tc.ID, "input", string(tc.Input))
+				slog.Info("executing agent tool", "tool", tc.Name, "turn", turn+1)
 
 				result, err := r.Tools.Execute(ctx, tc.Name, tc.Input)
 				if err != nil {
@@ -210,8 +210,9 @@ func (r *Runtime) Run(ctx context.Context, userMsg string, images []llm.ImageCon
 
 				// Log tool result
 				if result.Error != "" {
-					slog.Warn("tool error", "tool", tc.Name, "id", tc.ID, "error", result.Error)
+					slog.Error("agent tool failed", "tool", tc.Name, "error", result.Error)
 				} else {
+					slog.Info("agent tool completed", "tool", tc.Name, "output_bytes", len(result.Output))
 					outPreview := result.Output
 					if len(outPreview) > 500 {
 						outPreview = outPreview[:500] + "...(truncated)"

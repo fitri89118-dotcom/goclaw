@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 
 	"google.golang.org/genai"
 )
@@ -165,6 +166,7 @@ func (p *GeminiProvider) ChatStream(ctx context.Context, req ChatRequest) (<-cha
 
 		for resp, err := range p.client.Models.GenerateContentStream(ctx, model, contents, config) {
 			if err != nil {
+				slog.Error("gemini stream request failed", "model", model, "error", err)
 				events <- ChatEvent{Type: EventError, Error: err}
 				return
 			}
@@ -192,6 +194,7 @@ func (p *GeminiProvider) ChatStream(ctx context.Context, req ChatRequest) (<-cha
 					}
 					if part.FunctionCall != nil {
 						fc := part.FunctionCall
+						slog.Info("gemini requested tool", "model", model, "tool", fc.Name)
 						argsJSON, err := json.Marshal(fc.Args)
 						if err != nil {
 							argsJSON = []byte("{}")

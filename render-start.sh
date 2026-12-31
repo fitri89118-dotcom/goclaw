@@ -26,7 +26,7 @@ cat > "$CONFIG_PATH" <<EOF
         "id": "default",
         "name": "GoClaw Assistant",
         "workspace": "/home/goclaw/.goclaw/workspace-default",
-        "model": "gemini/gemini-2.5-flash",
+        "model": "gemini/gemini-3.5-flash-lite",
         "sandbox": "none",
         "maxTurns": 8,
         "tools": {

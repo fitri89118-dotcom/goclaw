@@ -104,6 +104,7 @@ func (p *GeminiProvider) ChatStream(ctx context.Context, req ChatRequest) (<-cha
 						Name: tc.Name,
 						Args: args,
 					},
+					ThoughtSignature: tc.ThoughtSignature,
 				})
 			}
 			if len(parts) > 0 {
@@ -206,8 +207,9 @@ func (p *GeminiProvider) ChatStream(ctx context.Context, req ChatRequest) (<-cha
 						events <- ChatEvent{
 							Type: EventToolCallStart,
 							ToolCall: &ToolCall{
-								ID:   id,
-								Name: fc.Name,
+								ID:              id,
+								Name:            fc.Name,
+								ThoughtSignature: append([]byte(nil), part.ThoughtSignature...),
 							},
 						}
 						events <- ChatEvent{

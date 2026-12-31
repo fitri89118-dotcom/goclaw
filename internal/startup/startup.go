@@ -97,6 +97,22 @@ func InitProviders(cfg *config.Config) map[string]llm.LLMProvider {
 		providers[name] = p
 	}
 
+	// Wrap each configured agent's primary model with ordered, lightweight failover.
+	// Fallbacks are attempted only when the current provider fails before producing output.
+	for _, agentCfg := range cfg.Agents.List {
+		if len(agentCfg.Fallbacks) == 0 {
+			continue
+		}
+		primaryName, _ := llm.ParseProviderModel(agentCfg.Model)
+		primary, ok := providers[primaryName]
+		if !ok {
+			slog.Warn("primary provider unavailable; cannot enable fallback chain", "agent", agentCfg.ID, "provider", primaryName)
+			continue
+		}
+		providers[primaryName] = llm.NewFallbackProvider(agentCfg.Model, primary, agentCfg.Fallbacks, providers)
+		slog.Info("LLM fallback chain enabled", "agent", agentCfg.ID, "fallback_count", len(agentCfg.Fallbacks))
+	}
+
 	return providers
 }
 

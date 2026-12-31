@@ -448,6 +448,7 @@ func StartGateway(configPath, version string, opts ...Options) (*Result, error) 
 	}
 	tools.RegisterCron(toolReg, cronAdapter)
 	wsHandler.SetJobScheduler(cronAdapter)
+	chanMgr.SetJobScheduler(cronAdapter)
 
 	if len(cronScheduler.Jobs()) > 0 {
 		cronScheduler.Start(ctx)

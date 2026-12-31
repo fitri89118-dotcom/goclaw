@@ -24,11 +24,12 @@ type SessionInfo struct {
 type Store struct {
 	baseDir string
 	mu      sync.Mutex
+	remote  *supabaseSessionStore
 }
 
 // NewStore creates a new session store.
 func NewStore(baseDir string) *Store {
-	return &Store{baseDir: baseDir}
+	return &Store{baseDir: baseDir, remote: newSupabaseSessionStore()}
 }
 
 // sessionDir returns the directory for a given agent's sessions.
@@ -43,6 +44,15 @@ func (s *Store) sessionPath(agentID, key string) string {
 
 // Load reads a session from its JSONL file.
 func (s *Store) Load(agentID, key string) (*Session, error) {
+	if s.remote != nil {
+		if entries, found, err := s.remote.load(agentID, key); err == nil && found && len(entries) > 0 {
+			sess := NewSession(agentID, key); sess.SetStore(s)
+			for _, entry := range entries { sess.entries = append(sess.entries, entry); sess.entryMap[entry.ID] = &sess.entries[len(sess.entries)-1]; sess.leafID = entry.ID }
+			s.persistLocal(sess)
+			slog.Info("session restored from Supabase", "agent", agentID, "key", key, "entries", len(entries))
+			return sess, nil
+		} else if err != nil { slog.Warn("Supabase session restore failed; using local cache", "error", err) }
+	}
 	path := s.sessionPath(agentID, key)
 
 	f, err := os.Open(path)

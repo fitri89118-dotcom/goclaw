@@ -34,6 +34,7 @@ type ChannelManager struct {
 	skills       *skill.Loader
 	memory       *memory.Manager
 	cortex       *cortex.Cortex
+	jobScheduler tools.JobScheduler
 	dmPolicy     string // "ignore", "respond", "notify"
 
 	connectTimeout time.Duration // 0 means no timeout (blocks until connected)
@@ -87,6 +88,13 @@ func (cm *ChannelManager) SetCortex(cx *cortex.Cortex) {
 	cm.mu.Lock()
 	defer cm.mu.Unlock()
 	cm.cortex = cx
+}
+
+// SetJobScheduler enables recurring tasks in channel conversations.
+func (cm *ChannelManager) SetJobScheduler(s tools.JobScheduler) {
+	cm.mu.Lock()
+	defer cm.mu.Unlock()
+	cm.jobScheduler = s
 }
 
 // SetConnectTimeout sets a per-channel connect timeout. When non-zero,
@@ -285,6 +293,8 @@ func (cm *ChannelManager) handleMessage(ctx context.Context, ch channel.Channel,
 	}
 	cm.mu.RUnlock()
 	tools.RegisterCoreTools(toolReg, agentCfg.Workspace, execPolicy)
+	tools.RegisterMemory(toolReg, cm.memory)
+	if cm.jobScheduler != nil { tools.RegisterCron(toolReg, cm.jobScheduler) }
 	tools.RegisterSendMessage(toolReg, cm)
 
 	// Apply agent tool policy

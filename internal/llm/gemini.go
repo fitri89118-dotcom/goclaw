@@ -98,13 +98,22 @@ func (p *GeminiProvider) ChatStream(ctx context.Context, req ChatRequest) (<-cha
 				if err := json.Unmarshal(tc.Input, &args); err != nil {
 					args = map[string]any{}
 				}
+				// Preserve Gemini's opaque reasoning signature exactly. Older
+				// sessions created by models that did not emit signatures need
+				// the documented compatibility sentinel when replayed to a
+				// Gemini 3+ model; never replace a real signature.
+				signature := tc.ThoughtSignature
+				if len(signature) == 0 {
+					signature = []byte("skip_thought_signature_validator")
+					slog.Warn("legacy tool call has no thought signature; using compatibility sentinel", "tool", tc.Name)
+				}
 				parts = append(parts, &genai.Part{
 					FunctionCall: &genai.FunctionCall{
 						ID:   tc.ID,
 						Name: tc.Name,
 						Args: args,
 					},
-					ThoughtSignature: tc.ThoughtSignature,
+					ThoughtSignature: signature,
 				})
 			}
 			if len(parts) > 0 {

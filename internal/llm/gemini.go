@@ -215,9 +215,10 @@ func (p *GeminiProvider) ChatStream(ctx context.Context, req ChatRequest) (<-cha
 						events <- ChatEvent{
 							Type: EventToolCallDone,
 							ToolCall: &ToolCall{
-								ID:    id,
-								Name:  fc.Name,
-								Input: json.RawMessage(argsJSON),
+								ID:               id,
+								Name:             fc.Name,
+								Input:            json.RawMessage(argsJSON),
+								ThoughtSignature: append([]byte(nil), part.ThoughtSignature...),
 							},
 						}
 					}

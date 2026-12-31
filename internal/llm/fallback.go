@@ -94,9 +94,8 @@ func (p *FallbackProvider) ChatStream(ctx context.Context, req ChatRequest) (<-c
 			if retry {
 				continue
 			}
-			if lastErr == nil || producedOutput {
-				return
-			}
+			// A cleanly closed stream is a successful attempt, even if it emitted no text.
+			return
 		}
 		if lastErr == nil {
 			lastErr = fmt.Errorf("no configured fallback provider is available")

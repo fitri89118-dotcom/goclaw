@@ -4,6 +4,7 @@ package startup
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
@@ -122,6 +123,101 @@ type CronSchedulerAdapter struct {
 	Ctx          context.Context
 	AgentFactory func(name string) func(context.Context, string) (string, error)
 	OutputFn     cron.OutputFunc
+	StorePath    string
+}
+
+type persistedCronJob struct {
+	Name     string `json:"name"`
+	Schedule string `json:"schedule"`
+	Prompt   string `json:"prompt"`
+	Paused   bool   `json:"paused"`
+}
+
+// persist writes only job definitions (never runtime state or credentials).
+// The file is best-effort persistence; Render Free can discard its filesystem
+// on a new deployment, so users must not treat it as durable cloud storage.
+func (a *CronSchedulerAdapter) persist() error {
+	if a.StorePath == "" || a.Scheduler == nil {
+		return nil
+	}
+	jobs := a.Scheduler.Jobs()
+	defs := make([]persistedCronJob, 0, len(jobs))
+	for _, job := range jobs {
+		defs = append(defs, persistedCronJob{Name: job.Name, Schedule: job.Schedule, Prompt: job.Prompt, Paused: job.Paused})
+	}
+	data, err := json.MarshalIndent(defs, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode scheduled jobs: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(a.StorePath), 0o700); err != nil {
+		return fmt.Errorf("create scheduled-job directory: %w", err)
+	}
+	tmp := a.StorePath + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return fmt.Errorf("write scheduled jobs: %w", err)
+	}
+	if err := os.Rename(tmp, a.StorePath); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("replace scheduled jobs: %w", err)
+	}
+	return nil
+}
+
+// LoadPersisted restores dynamic job definitions after startup. Existing
+// config-defined jobs win when names collide.
+func (a *CronSchedulerAdapter) LoadPersisted() error {
+	if a.StorePath == "" {
+		return nil
+	}
+	data, err := os.ReadFile(a.StorePath)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read scheduled jobs: %w", err)
+	}
+	if len(data) > 256*1024 {
+		return fmt.Errorf("scheduled-job file exceeds 256 KiB safety limit")
+	}
+	var defs []persistedCronJob
+	if err := json.Unmarshal(data, &defs); err != nil {
+		return fmt.Errorf("parse scheduled jobs: %w", err)
+	}
+	if len(defs) > 50 {
+		return fmt.Errorf("scheduled-job file exceeds 50-job safety limit")
+	}
+	existing := make(map[string]bool)
+	for _, job := range a.Scheduler.Jobs() {
+		existing[job.Name] = true
+	}
+	var paused []string
+	for _, def := range defs {
+		name := strings.TrimSpace(def.Name)
+		if name == "" || len(name) > 80 || len(def.Prompt) > 12000 || existing[name] || a.AgentFactory == nil {
+			continue
+		}
+		if err := a.Scheduler.Add(cron.Job{Name: name, Schedule: def.Schedule, Prompt: def.Prompt, AgentFn: a.AgentFactory(name), OutputFn: a.OutputFn}); err != nil {
+			slog.Warn("skipping invalid persisted cron job", "job", name, "error", err)
+			continue
+		}
+		existing[name] = true
+		if def.Paused {
+			paused = append(paused, name)
+		}
+	}
+	if len(existing) > 0 {
+		a.Scheduler.Start(a.Ctx)
+	}
+	for _, name := range paused {
+		if err := a.Scheduler.Pause(name); err != nil {
+			slog.Warn("could not restore paused cron job", "job", name, "error", err)
+		}
+	}
+	if err := a.persist(); err != nil {
+		return err
+	}
+	slog.Info("persisted cron jobs restored", "count", len(defs))
+	return nil
 }
 
 func (a *CronSchedulerAdapter) AddJob(name, schedule, prompt string) error {
@@ -146,11 +242,17 @@ func (a *CronSchedulerAdapter) AddJob(name, schedule, prompt string) error {
 		return err
 	}
 	a.Scheduler.Start(a.Ctx)
+	if err := a.persist(); err != nil {
+		slog.Warn("scheduled job is active but could not be persisted", "job", name, "error", err)
+	}
 	return nil
 }
 
 func (a *CronSchedulerAdapter) RemoveJob(name string) error {
-	return a.Scheduler.Remove(name)
+	if err := a.Scheduler.Remove(name); err != nil {
+		return err
+	}
+	return a.persist()
 }
 
 func (a *CronSchedulerAdapter) ListJobs() []tools.JobInfo {
@@ -168,15 +270,24 @@ func (a *CronSchedulerAdapter) ListJobs() []tools.JobInfo {
 }
 
 func (a *CronSchedulerAdapter) PauseJob(name string) error {
-	return a.Scheduler.Pause(name)
+	if err := a.Scheduler.Pause(name); err != nil {
+		return err
+	}
+	return a.persist()
 }
 
 func (a *CronSchedulerAdapter) ResumeJob(name string) error {
-	return a.Scheduler.Resume(name)
+	if err := a.Scheduler.Resume(name); err != nil {
+		return err
+	}
+	return a.persist()
 }
 
 func (a *CronSchedulerAdapter) UpdateJobSchedule(name, schedule string) error {
-	return a.Scheduler.UpdateSchedule(name, schedule)
+	if err := a.Scheduler.UpdateSchedule(name, schedule); err != nil {
+		return err
+	}
+	return a.persist()
 }
 
 // Options configures gateway startup behavior.
@@ -451,6 +562,7 @@ func StartGateway(configPath, version string, opts ...Options) (*Result, error) 
 		Scheduler: cronScheduler,
 		Ctx:       ctx,
 		OutputFn:  cronNotifyOutput(chanMgr),
+		StorePath: filepath.Join(dataDir, "cron-jobs.json"),
 		AgentFactory: func(jobName string) func(context.Context, string) (string, error) {
 			return func(ctx context.Context, prompt string) (string, error) {
 				defaultCfg := cfg.Agents.List[0]
@@ -480,6 +592,9 @@ func StartGateway(configPath, version string, opts ...Options) (*Result, error) 
 				return rt.RunSync(ctx, prompt, nil)
 			}
 		},
+	}
+	if err := cronAdapter.LoadPersisted(); err != nil {
+		slog.Warn("could not restore persisted cron jobs", "error", err)
 	}
 	tools.RegisterCron(toolReg, cronAdapter)
 	wsHandler.SetJobScheduler(cronAdapter)

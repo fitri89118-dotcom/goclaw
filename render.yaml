@@ -20,5 +20,9 @@ services:
         sync: false
       - key: TELEGRAM_NOTIFY_CHAT_ID
         sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
       - key: GATEWAY_AUTH_TOKEN
         generateValue: true

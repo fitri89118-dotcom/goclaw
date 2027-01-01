@@ -24,6 +24,7 @@ func newSupabaseSessionStore() *supabaseSessionStore {
 	baseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("SUPABASE_URL")), "/")
 	apiKey := strings.TrimSpace(os.Getenv("SUPABASE_SERVICE_ROLE_KEY"))
 	if baseURL == "" || apiKey == "" { slog.Warn("Supabase session persistence disabled: SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY is missing"); return nil }
+	slog.Info("Supabase session persistence enabled", "table", "goclaw_sessions", "history_limit", 100, "request_timeout", "8s")
 	return &supabaseSessionStore{baseURL: baseURL, apiKey: apiKey, client: &http.Client{Timeout: 8 * time.Second}}
 }
 

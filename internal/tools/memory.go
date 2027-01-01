@@ -35,7 +35,7 @@ var memoryIDPattern = regexp.MustCompile(`[^a-z0-9-]+`)
 func (t *MemoryTool) Name() string { return "memory" }
 
 func (t *MemoryTool) Description() string {
-	return "Adaptive long-term memory. Actions: save (create or update a durable fact), search (retrieve relevant memories), list (show recent memory entries), delete (remove an entry by ID). For save, include a category such as preference, project, decision, fact, workflow, or lesson; add concise tags and importance 1-5. Prefer updating the same stable ID instead of creating duplicates. Save only durable, useful, non-sensitive facts. Never store passwords, API keys, tokens, or highly sensitive personal data. Never claim a save succeeded unless the tool confirms it."
+	return "Adaptive long-term memory. Actions: save (create or update a durable fact), search (retrieve relevant memories), list (show recent memory entries), delete (remove an entry by ID). For save, include category, tags, importance 1-5, and evidence metadata: source, confidence (high/medium/low), status (verified/reported/inferred/disputed). Keep verified facts separate from claims and inferences. Prefer updating the same stable ID instead of creating duplicates. Save only durable, useful, non-sensitive facts. Never store passwords, API keys, tokens, or highly sensitive personal data. Never claim a save succeeded unless the tool confirms it."
 }
 
 func (t *MemoryTool) Parameters() json.RawMessage {

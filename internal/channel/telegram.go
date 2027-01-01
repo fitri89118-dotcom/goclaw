@@ -76,11 +76,9 @@ func (t *TelegramChannel) Connect(ctx context.Context) error {
 		bot.WithHTTPClient(pollTimeout, httpClient),
 		bot.WithErrorsHandler(func(err error) {
 			slog.Error("telegram bot error", "error", err)
-			if strings.Contains(strings.ToLower(err.Error()), "conflict") {
-				t.mu.Lock()
-				t.lastPollingError = time.Now()
-				t.mu.Unlock()
-			}
+			t.mu.Lock()
+			t.lastPollingError = time.Now()
+			t.mu.Unlock()
 		}),
 	}
 

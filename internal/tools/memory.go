@@ -165,8 +165,8 @@ func (t *MemoryTool) Execute(ctx context.Context, raw json.RawMessage) (ToolResu
 		source := strings.TrimSpace(in.Source); if len(source) > 500 { source = source[:500] }
 		confidence := strings.ToLower(strings.TrimSpace(in.Confidence)); if confidence != "high" && confidence != "medium" && confidence != "low" { confidence = "medium" }
 		status := strings.ToLower(strings.TrimSpace(in.Status)); if status != "verified" && status != "reported" && status != "inferred" && status != "disputed" { status = "reported" }
-		if source != "" { fmt.Fprintf(&b, "Source: %s\\n", source) }
-		fmt.Fprintf(&b, "Confidence: %s\\nStatus: %s\\n", confidence, status)
+		if source != "" { fmt.Fprintf(&b, "Source: %s\n", source) }
+		fmt.Fprintf(&b, "Confidence: %s\nStatus: %s\n", confidence, status)
 		if len(tags) > 0 {
 			fmt.Fprintf(&b, "Tags: %s\n", strings.Join(tags, ", "))
 		}

@@ -22,6 +22,7 @@ import (
 	"github.com/sausheong/goclaw/internal/heartbeat"
 	"github.com/sausheong/goclaw/internal/llm"
 	"github.com/sausheong/goclaw/internal/memory"
+	"github.com/sausheong/goclaw/internal/persistence"
 	"github.com/sausheong/goclaw/internal/router"
 	"github.com/sausheong/goclaw/internal/session"
 	"github.com/sausheong/goclaw/internal/skill"
@@ -124,6 +125,7 @@ type CronSchedulerAdapter struct {
 	AgentFactory func(name string) func(context.Context, string) (string, error)
 	OutputFn     cron.OutputFunc
 	StorePath    string
+	RemoteStore  *persistence.Store
 }
 
 type persistedCronJob struct {
@@ -160,63 +162,64 @@ func (a *CronSchedulerAdapter) persist() error {
 		_ = os.Remove(tmp)
 		return fmt.Errorf("replace scheduled jobs: %w", err)
 	}
+	if a.RemoteStore != nil {
+		for _, def := range defs {
+			if err := a.RemoteStore.SaveCronJob(persistence.CronJob{Name: def.Name, Schedule: def.Schedule, Prompt: def.Prompt, Paused: def.Paused}); err != nil {
+				return fmt.Errorf("persist cron job %q to Supabase: %w", def.Name, err)
+			}
+		}
+	}
 	return nil
 }
 
 // LoadPersisted restores dynamic job definitions after startup. Existing
 // config-defined jobs win when names collide.
 func (a *CronSchedulerAdapter) LoadPersisted() error {
-	if a.StorePath == "" {
-		return nil
-	}
-	data, err := os.ReadFile(a.StorePath)
-	if os.IsNotExist(err) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("read scheduled jobs: %w", err)
-	}
-	if len(data) > 256*1024 {
-		return fmt.Errorf("scheduled-job file exceeds 256 KiB safety limit")
-	}
+	if a.StorePath == "" && a.RemoteStore == nil { return nil }
 	var defs []persistedCronJob
-	if err := json.Unmarshal(data, &defs); err != nil {
-		return fmt.Errorf("parse scheduled jobs: %w", err)
+	if a.RemoteStore != nil {
+		remoteJobs, err := a.RemoteStore.LoadCronJobs()
+		if err != nil {
+			slog.Warn("could not load cron jobs from Supabase; trying local cache", "error", err)
+		} else {
+			for _, job := range remoteJobs {
+				defs = append(defs, persistedCronJob{Name:job.Name, Schedule:job.Schedule, Prompt:job.Prompt, Paused:job.Paused})
+			}
+		}
 	}
-	if len(defs) > 50 {
-		return fmt.Errorf("scheduled-job file exceeds 50-job safety limit")
+	if a.StorePath != "" {
+		data, err := os.ReadFile(a.StorePath)
+		if err == nil {
+			if len(data) > 256*1024 { return fmt.Errorf("scheduled-job file exceeds 256 KiB safety limit") }
+			var local []persistedCronJob
+			if err := json.Unmarshal(data, &local); err != nil { return fmt.Errorf("parse scheduled jobs: %w", err) }
+			defs = append(defs, local...)
+		} else if !os.IsNotExist(err) {
+			slog.Warn("could not read local cron cache", "error", err)
+		}
 	}
+	if len(defs) > 100 { defs = defs[:100] }
 	existing := make(map[string]bool)
-	for _, job := range a.Scheduler.Jobs() {
-		existing[job.Name] = true
-	}
+	for _, job := range a.Scheduler.Jobs() { existing[job.Name] = true }
 	var paused []string
+	restored := 0
 	for _, def := range defs {
 		name := strings.TrimSpace(def.Name)
-		if name == "" || len(name) > 80 || len(def.Prompt) > 12000 || existing[name] || a.AgentFactory == nil {
-			continue
-		}
-		if err := a.Scheduler.Add(cron.Job{Name: name, Schedule: def.Schedule, Prompt: def.Prompt, AgentFn: a.AgentFactory(name), OutputFn: a.OutputFn}); err != nil {
+		if name == "" || len(name) > 80 || len(def.Prompt) > 12000 || existing[name] || a.AgentFactory == nil { continue }
+		if err := a.Scheduler.Add(cron.Job{Name:name, Schedule:def.Schedule, Prompt:def.Prompt, AgentFn:a.AgentFactory(name), OutputFn:a.OutputFn}); err != nil {
 			slog.Warn("skipping invalid persisted cron job", "job", name, "error", err)
 			continue
 		}
 		existing[name] = true
-		if def.Paused {
-			paused = append(paused, name)
-		}
+		restored++
+		if def.Paused { paused = append(paused, name) }
 	}
-	if len(existing) > 0 {
-		a.Scheduler.Start(a.Ctx)
-	}
+	if len(a.Scheduler.Jobs()) > 0 { a.Scheduler.Start(a.Ctx) }
 	for _, name := range paused {
-		if err := a.Scheduler.Pause(name); err != nil {
-			slog.Warn("could not restore paused cron job", "job", name, "error", err)
-		}
+		if err := a.Scheduler.Pause(name); err != nil { slog.Warn("could not restore paused cron job", "job", name, "error", err) }
 	}
-	if err := a.persist(); err != nil {
-		return err
-	}
-	slog.Info("persisted cron jobs restored", "count", len(defs))
+	if err := a.persist(); err != nil { slog.Warn("could not refresh cron persistence", "error", err) }
+	slog.Info("persisted cron jobs restored", "count", restored, "source", "local+supabase")
 	return nil
 }
 
@@ -251,6 +254,9 @@ func (a *CronSchedulerAdapter) AddJob(name, schedule, prompt string) error {
 func (a *CronSchedulerAdapter) RemoveJob(name string) error {
 	if err := a.Scheduler.Remove(name); err != nil {
 		return err
+	}
+	if a.RemoteStore != nil {
+		if err := a.RemoteStore.DeleteCronJob(name); err != nil { slog.Warn("could not remove cron job from Supabase", "job", name, "error", err) }
 	}
 	return a.persist()
 }

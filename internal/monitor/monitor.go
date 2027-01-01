@@ -64,6 +64,7 @@ func (m *Monitor) ReportProviderFailure(err error) {
 	m.mu.Lock()
 	m.lastProviderFailure = time.Now()
 	m.lastProviderError = err.Error()
+	m.lastState["ai_provider"] = "recent execution failure: " + err.Error()
 	shouldAlert := time.Since(m.lastProviderAlert) >= 10*time.Minute
 	if shouldAlert { m.lastProviderAlert = time.Now() }
 	m.mu.Unlock()

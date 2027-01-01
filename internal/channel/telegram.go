@@ -28,6 +28,7 @@ type TelegramChannel struct {
 	bot     *bot.Bot
 	inbound chan InboundMessage
 	status  ChannelStatus
+	lastPollingError time.Time
 	cancel  context.CancelFunc
 	mu      sync.Mutex
 }
@@ -77,7 +78,7 @@ func (t *TelegramChannel) Connect(ctx context.Context) error {
 			slog.Error("telegram bot error", "error", err)
 			if strings.Contains(strings.ToLower(err.Error()), "conflict") {
 				t.mu.Lock()
-				t.status = StatusError
+				t.lastPollingError = time.Now()
 				t.mu.Unlock()
 			}
 		}),
@@ -202,6 +203,9 @@ func (t *TelegramChannel) Receive() <-chan InboundMessage {
 func (t *TelegramChannel) Status() ChannelStatus {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.status == StatusConnected && !t.lastPollingError.IsZero() && time.Since(t.lastPollingError) < 5*time.Minute {
+		return StatusError
+	}
 	return t.status
 }
 

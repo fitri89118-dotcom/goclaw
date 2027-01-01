@@ -111,6 +111,7 @@ func RegisterCoreTools(reg *Registry, workDir string, execPolicy *ExecPolicy) {
 	reg.Register(&BrowserTool{})
 	reg.Register(NewMaigretTool())
 	reg.Register(&WebsiteResearchTool{})
+	reg.Register(NewYouTubeVideoTool())
 }
 
 // validatePathInWorkDir ensures that the resolved path is within the workspace.

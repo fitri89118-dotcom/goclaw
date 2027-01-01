@@ -1,7 +1,8 @@
 package persistence
 
 import (
-	"bytes"\n\t"crypto/sha256"
+	"bytes"
+	"crypto/sha256"
 	"context"
 	"encoding/json"
 	"fmt"

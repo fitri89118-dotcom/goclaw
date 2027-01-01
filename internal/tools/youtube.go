@@ -45,7 +45,8 @@ func youtubeVideoID(raw string)(string,bool){
  host:=strings.ToLower(u.Hostname());if host!="youtube.com"&&host!="www.youtube.com"&&host!="m.youtube.com"&&host!="youtu.be"&&host!="www.youtu.be"{return "",false}
  id:=u.Query().Get("v");if host=="youtu.be"||host=="www.youtu.be"{parts:=strings.Split(strings.Trim(u.Path,"/"),"/");if len(parts)>0{id=parts[0]}}
  if id==""&&strings.HasPrefix(u.Path,"/shorts/"){id=strings.Split(strings.TrimPrefix(u.Path,"/shorts/"),"/")[0]}
- return id,youtubeIDRE.MatchString(id)
+ if !youtubeIDRE.MatchString(id){return "",false}
+ return id,true
 }
 func(t *YouTubeVideoTool)inspect(ctx context.Context,id string)(ToolResult,error){
  videoURL:="https://www.youtube.com/watch?v="+id;var out strings.Builder;fmt.Fprintf(&out,"YOUTUBE VIDEO INSPECTION\nVideo URL: %s\n",videoURL)

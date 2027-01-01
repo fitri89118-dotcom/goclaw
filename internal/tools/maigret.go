@@ -207,11 +207,12 @@ func (t *MaigretTool) Execute(ctx context.Context, raw json.RawMessage) (ToolRes
 		parsed, parseErr := url.Parse(href)
 		if parseErr != nil || parsed.Host == "" || parsed.Host == base.Host || label == "" { continue }
 		if strings.Contains(strings.ToLower(label), "report") || strings.Contains(strings.ToLower(label), "graph") { continue }
-		fmt.Fprintf(&out, "- %s: %s\n", label, href)
+		fmt.Fprintf(&out, "- [%s — username match only; identity unverified] %s: %s\n", maigretConfidenceLabel(), label, href)
 		count++
 		if count >= 50 { break }
 	}
 	if count == 0 { fmt.Fprintln(&out, "- No profile links were extracted from the report page. Open the full report to inspect results.") }
-	fmt.Fprintf(&out, "\nPotential matches: %d. A username match is not identity verification; accounts may belong to different people. Confirm each result using independent public evidence.\n", count)
-	return ToolResult{Output: out.String(), Metadata: map[string]any{"username": username, "profiles_found": count, "report_url": t.BaseURL + redirectPath}}, nil
+	writeMaigretConfidenceGuide(&out)
+	fmt.Fprintf(&out, "\nPotential matches: %d. Maigret findings remain POSSIBLE until independently corroborated.\n", count)
+	return ToolResult{Output: out.String(), Metadata: map[string]any{"username": username, "profiles_found": count, "report_url": t.BaseURL + redirectPath, "confidence_level": "possible_username_match"}}, nil
 }

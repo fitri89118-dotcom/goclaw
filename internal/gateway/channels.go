@@ -415,6 +415,10 @@ func (cm *ChannelManager) handleMessage(ctx context.Context, ch channel.Channel,
 			response.WriteString(event.Text)
 		case agent.EventError:
 			slog.Error("agent event error", "error", event.Error, "agent", agentID)
+			cm.mu.RLock()
+			reporter := cm.healthReporter
+			cm.mu.RUnlock()
+			if reporter != nil && event.Error != nil { reporter.ReportProviderFailure(event.Error) }
 			if response.Len() == 0 {
 				response.WriteString("Sorry, I encountered an error processing your request.")
 			}

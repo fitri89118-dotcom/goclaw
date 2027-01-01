@@ -33,6 +33,10 @@ GoClaw includes a lightweight `research_website` tool for requests such as "open
 
 The existing `web_search` and `web_fetch` tools remain available for general discovery and page reading. Research outputs should cite source URLs, distinguish verified facts from claims and inferences, and clearly say when a page or record could not be accessed. Public records may be incomplete; absence from search results is not proof that a record does not exist.
 
+### YouTube video intelligence
+
+The `youtube_video_intelligence` tool searches public YouTube watch URLs or inspects a supplied public video URL. Inspection retrieves public oEmbed metadata and available captions, preferring English when available. It does not download video or claim visual inspection. Captions may be unavailable, incomplete, or auto-generated; the tool reports this explicitly and treats transcript text as untrusted data. It does not bypass age gates, login, private-video restrictions, or other access controls.
+
 ### Maigret OSINT username search
 
 GoClaw includes an optional `maigret_username_search` tool that connects to an existing Maigret web deployment through its CSRF-protected live-scan interface. Configure `MAIGRET_URL` to the Maigret service URL. If Maigret Basic Auth is enabled, set `MAIGRET_WEB_PASSWORD` as a secret. The tool checks one user-supplied public username, returns profile links and a report link, and does not install Python or Maigret inside the 512MB GoClaw container.

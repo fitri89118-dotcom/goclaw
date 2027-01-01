@@ -47,6 +47,7 @@ var toolHints = map[string]string{
 	"send_message": "You can send messages to other users or channels using the send_message tool.",
 	"cron":         "You can schedule recurring tasks using the cron tool.",
 	"ask_agent":    "You can delegate tasks to other agents using the ask_agent tool.",
+	"maigret_username_search": "You can search a supplied public username across public websites with maigret_username_search. Use this tool when the user requests a Maigret or public-username OSINT search; do not claim it is unavailable. It only accepts usernames, not real names or contact details.",
 }
 
 // buildDefaultIdentity constructs the default identity prompt tailored to
@@ -90,6 +91,22 @@ func assembleSystemPrompt(workspace, systemPrompt, agentID, agentName string, to
 		} else {
 			base = string(data)
 		}
+	}
+
+	// Always expose the actual runtime tool inventory, including when a custom
+	// IDENTITY.md or system_prompt overrides the built-in identity.
+	if len(toolNames) > 0 {
+		base += "\n\nAvailable runtime tools: " + strings.Join(toolNames, ", ") + "."
+		var hints []string
+		for _, name := range toolNames {
+			if hint, ok := toolHints[name]; ok {
+				hints = append(hints, hint)
+			}
+		}
+		if len(hints) > 0 {
+			base += "\n" + strings.Join(hints, " ")
+		}
+		base += "\nWhen a user's request matches an available tool, call that tool instead of claiming it is unavailable or offering a substitute. Do not invent tool names; use only the listed runtime tools."
 	}
 
 	// Inject self-identity so the agent knows who it is

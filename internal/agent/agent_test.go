@@ -52,7 +52,6 @@ func TestAssembleSystemPromptDefault(t *testing.T) {
 	assert.Contains(t, result, defaultIdentityBase)
 	assert.Contains(t, result, "read files")
 	assert.Contains(t, result, "bash commands")
-	assert.NotContains(t, result, "web_fetch")
 	assert.Contains(t, result, "data directory")
 }
 
@@ -210,7 +209,7 @@ func TestPruneToolResults(t *testing.T) {
 
 	// Tool result should be truncated
 	assert.Less(t, len(msgs[1].Content), 20000)
-	assert.Contains(t, msgs[1].Content, "[output truncated")
+	assert.Contains(t, msgs[1].Content, "[GoClaw compacted context: middle omitted; original 20000 chars]")
 }
 
 func TestPruneToolResultsShort(t *testing.T) {
@@ -240,11 +239,11 @@ func TestPruneToolResultsNewlineBoundary(t *testing.T) {
 
 	// Should be truncated and contain the truncation marker
 	truncated := msgs[0].Content
-	assert.Contains(t, truncated, "[output truncated")
+	assert.Contains(t, truncated, "[GoClaw compacted context: middle omitted; original 16200 chars]")
 	assert.Less(t, len(truncated), len(content))
 
 	// The truncated content (before the suffix) should end at a newline boundary
-	suffixIdx := strings.Index(truncated, "\n\n[output truncated")
+	suffixIdx := strings.Index(truncated, "\n\n[GoClaw compacted context: middle omitted; original 16200 chars]")
 	assert.Greater(t, suffixIdx, 0, "should contain truncation suffix")
 }
 

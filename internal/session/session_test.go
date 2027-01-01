@@ -65,7 +65,7 @@ func TestToolCallEntries(t *testing.T) {
 	sess := NewSession("default", "test")
 
 	sess.Append(UserMessageEntry("run ls"))
-	sess.Append(ToolCallEntry("tc_1", "bash", []byte(`{"command":"ls"}`)))
+	sess.Append(ToolCallEntry("tc_1", "bash", []byte(`{"command":"ls"}`), nil))
 	sess.Append(ToolResultEntry("tc_1", "file1\nfile2", "", nil))
 	sess.Append(AssistantMessageEntry("Here are the files."))
 

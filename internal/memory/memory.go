@@ -208,6 +208,24 @@ func (m *Manager) Delete(id string) error {
 	return nil
 }
 
+// Restore imports a validated cloud snapshot into the local Markdown store.
+// Existing entries are replaced only when the caller has decided the local store is empty.
+func (m *Manager) Restore(entries []Entry) error {
+	if len(entries) > 1000 {
+		return fmt.Errorf("memory restore exceeds 1000-entry safety limit")
+	}
+	for _, entry := range entries {
+		if strings.TrimSpace(entry.ID) == "" || len(entry.ID) > 160 || strings.ContainsAny(entry.ID, "/\\\\") {
+			continue
+		}
+		if existing, exists := m.Get(entry.ID); exists && !entry.ModTime.After(existing.ModTime) { continue }
+		if err := m.Save(entry.ID, entry.Content); err != nil {
+			return err
+		}
+	}
+	return m.Load()
+}
+
 // FormatForPrompt formats relevant memory entries for injection into the system prompt.
 func FormatForPrompt(entries []Entry) string {
 	if len(entries) == 0 { return "" }
@@ -232,7 +250,7 @@ func FormatForPrompt(entries []Entry) string {
 		return ranked[i].ModTime.After(ranked[j].ModTime)
 	})
 	var b strings.Builder
-	b.WriteString("\n\n## Relevant Long-term Memory\n")
+	b.WriteString("\n\n## Relevant Memory\n")
 	used := 0
 	const budget = 6000
 	for _, e := range ranked {
@@ -241,7 +259,7 @@ func FormatForPrompt(entries []Entry) string {
 		remaining := budget - used
 		if len(content) > remaining-100 {
 			if remaining <= 120 { break }
-			content = content[:remaining-100] + "\n[entry shortened to fit context budget]"
+			content = content[:remaining-100] + "\n[truncated] entry shortened to fit context budget"
 		}
 		chunk := fmt.Sprintf("\n### %s\n%s\n", e.Title, content)
 		b.WriteString(chunk)

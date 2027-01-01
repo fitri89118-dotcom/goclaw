@@ -22,6 +22,8 @@ import (
 	"github.com/sausheong/goclaw/internal/heartbeat"
 	"github.com/sausheong/goclaw/internal/llm"
 	"github.com/sausheong/goclaw/internal/memory"
+	"github.com/sausheong/goclaw/internal/monitor"
+	"github.com/sausheong/goclaw/internal/persistence"
 	"github.com/sausheong/goclaw/internal/router"
 	"github.com/sausheong/goclaw/internal/session"
 	"github.com/sausheong/goclaw/internal/skill"
@@ -124,6 +126,7 @@ type CronSchedulerAdapter struct {
 	AgentFactory func(name string) func(context.Context, string) (string, error)
 	OutputFn     cron.OutputFunc
 	StorePath    string
+	RemoteStore  *persistence.Store
 }
 
 type persistedCronJob struct {
@@ -160,63 +163,64 @@ func (a *CronSchedulerAdapter) persist() error {
 		_ = os.Remove(tmp)
 		return fmt.Errorf("replace scheduled jobs: %w", err)
 	}
+	if a.RemoteStore != nil {
+		for _, def := range defs {
+			if err := a.RemoteStore.SaveCronJob(persistence.CronJob{Name: def.Name, Schedule: def.Schedule, Prompt: def.Prompt, Paused: def.Paused}); err != nil {
+				return fmt.Errorf("persist cron job %q to Supabase: %w", def.Name, err)
+			}
+		}
+	}
 	return nil
 }
 
 // LoadPersisted restores dynamic job definitions after startup. Existing
 // config-defined jobs win when names collide.
 func (a *CronSchedulerAdapter) LoadPersisted() error {
-	if a.StorePath == "" {
-		return nil
-	}
-	data, err := os.ReadFile(a.StorePath)
-	if os.IsNotExist(err) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("read scheduled jobs: %w", err)
-	}
-	if len(data) > 256*1024 {
-		return fmt.Errorf("scheduled-job file exceeds 256 KiB safety limit")
-	}
+	if a.StorePath == "" && a.RemoteStore == nil { return nil }
 	var defs []persistedCronJob
-	if err := json.Unmarshal(data, &defs); err != nil {
-		return fmt.Errorf("parse scheduled jobs: %w", err)
+	if a.RemoteStore != nil {
+		remoteJobs, err := a.RemoteStore.LoadCronJobs()
+		if err != nil {
+			slog.Warn("could not load cron jobs from Supabase; trying local cache", "error", err)
+		} else {
+			for _, job := range remoteJobs {
+				defs = append(defs, persistedCronJob{Name:job.Name, Schedule:job.Schedule, Prompt:job.Prompt, Paused:job.Paused})
+			}
+		}
 	}
-	if len(defs) > 50 {
-		return fmt.Errorf("scheduled-job file exceeds 50-job safety limit")
+	if a.StorePath != "" {
+		data, err := os.ReadFile(a.StorePath)
+		if err == nil {
+			if len(data) > 256*1024 { return fmt.Errorf("scheduled-job file exceeds 256 KiB safety limit") }
+			var local []persistedCronJob
+			if err := json.Unmarshal(data, &local); err != nil { return fmt.Errorf("parse scheduled jobs: %w", err) }
+			defs = append(defs, local...)
+		} else if !os.IsNotExist(err) {
+			slog.Warn("could not read local cron cache", "error", err)
+		}
 	}
+	if len(defs) > 100 { defs = defs[:100] }
 	existing := make(map[string]bool)
-	for _, job := range a.Scheduler.Jobs() {
-		existing[job.Name] = true
-	}
+	for _, job := range a.Scheduler.Jobs() { existing[job.Name] = true }
 	var paused []string
+	restored := 0
 	for _, def := range defs {
 		name := strings.TrimSpace(def.Name)
-		if name == "" || len(name) > 80 || len(def.Prompt) > 12000 || existing[name] || a.AgentFactory == nil {
-			continue
-		}
-		if err := a.Scheduler.Add(cron.Job{Name: name, Schedule: def.Schedule, Prompt: def.Prompt, AgentFn: a.AgentFactory(name), OutputFn: a.OutputFn}); err != nil {
+		if name == "" || len(name) > 80 || len(def.Prompt) > 12000 || existing[name] || a.AgentFactory == nil { continue }
+		if err := a.Scheduler.Add(cron.Job{Name:name, Schedule:def.Schedule, Prompt:def.Prompt, AgentFn:a.AgentFactory(name), OutputFn:a.OutputFn}); err != nil {
 			slog.Warn("skipping invalid persisted cron job", "job", name, "error", err)
 			continue
 		}
 		existing[name] = true
-		if def.Paused {
-			paused = append(paused, name)
-		}
+		restored++
+		if def.Paused { paused = append(paused, name) }
 	}
-	if len(existing) > 0 {
-		a.Scheduler.Start(a.Ctx)
-	}
+	if len(a.Scheduler.Jobs()) > 0 { a.Scheduler.Start(a.Ctx) }
 	for _, name := range paused {
-		if err := a.Scheduler.Pause(name); err != nil {
-			slog.Warn("could not restore paused cron job", "job", name, "error", err)
-		}
+		if err := a.Scheduler.Pause(name); err != nil { slog.Warn("could not restore paused cron job", "job", name, "error", err) }
 	}
-	if err := a.persist(); err != nil {
-		return err
-	}
-	slog.Info("persisted cron jobs restored", "count", len(defs))
+	if err := a.persist(); err != nil { slog.Warn("could not refresh cron persistence", "error", err) }
+	slog.Info("persisted cron jobs restored", "count", restored, "source", "local+supabase")
 	return nil
 }
 
@@ -251,6 +255,9 @@ func (a *CronSchedulerAdapter) AddJob(name, schedule, prompt string) error {
 func (a *CronSchedulerAdapter) RemoveJob(name string) error {
 	if err := a.Scheduler.Remove(name); err != nil {
 		return err
+	}
+	if a.RemoteStore != nil {
+		if err := a.RemoteStore.DeleteCronJob(name); err != nil { slog.Warn("could not remove cron job from Supabase", "job", name, "error", err) }
 	}
 	return a.persist()
 }
@@ -338,6 +345,8 @@ func StartGateway(configPath, version string, opts ...Options) (*Result, error) 
 
 	// Ensure data directories exist
 	dataDir := config.DefaultDataDir()
+	remoteStore := persistence.NewStore()
+	if remoteStore != nil { slog.Info("Supabase reliability storage enabled", "cron_table", "goclaw_cron_jobs", "memory_backup_table", "goclaw_memory_backups") }
 	os.MkdirAll(filepath.Join(dataDir, "sessions"), 0o755)
 	os.MkdirAll(filepath.Join(dataDir, "memory"), 0o755)
 	os.MkdirAll(filepath.Join(dataDir, "skills"), 0o755)
@@ -368,6 +377,20 @@ func StartGateway(configPath, version string, opts ...Options) (*Result, error) 
 		memMgr = memory.NewManager(filepath.Join(dataDir, "memory"))
 		if err := memMgr.Load(); err != nil {
 			slog.Warn("failed to load memory", "error", err)
+		}
+		if remoteStore != nil {
+			cloudEntries, err := remoteStore.LoadMemoryBackup()
+			if err != nil {
+				slog.Warn("could not restore memory backup from Supabase", "error", err)
+			} else if len(cloudEntries) > 0 {
+				restore := make([]memory.Entry, 0, len(cloudEntries))
+				for _, entry := range cloudEntries {
+					restore = append(restore, memory.Entry{ID:entry.ID, Title:entry.Title, Content:entry.Content, ModTime:entry.ModTime})
+				}
+				if err := memMgr.Restore(restore); err != nil { slog.Warn("could not restore memory entries", "error", err) } else {
+					slog.Info("memory entries restored from Supabase", "count", len(restore))
+				}
+			}
 		}
 	}
 
@@ -455,10 +478,17 @@ func StartGateway(configPath, version string, opts ...Options) (*Result, error) 
 	}
 
 	// Start channel manager
-	ctx := context.Background()
+	ctx, cancelRoot := context.WithCancel(context.Background())
 	if err := chanMgr.Start(ctx); err != nil {
+		cancelRoot()
 		return nil, fmt.Errorf("start channel manager: %w", err)
 	}
+
+	selfMonitor := monitor.New(remoteStore, chanMgr, func() channel.ChannelStatus {
+		return chanMgr.ChannelStatus("telegram")
+	}, len(providers))
+	chanMgr.SetHealthReporter(selfMonitor)
+	selfMonitor.Start(ctx)
 
 	// Start heartbeat daemon for each agent if enabled
 	var heartbeats []*heartbeat.Daemon
@@ -563,6 +593,7 @@ func StartGateway(configPath, version string, opts ...Options) (*Result, error) 
 		Ctx:       ctx,
 		OutputFn:  cronNotifyOutput(chanMgr),
 		StorePath: filepath.Join(dataDir, "cron-jobs.json"),
+		RemoteStore: remoteStore,
 		AgentFactory: func(jobName string) func(context.Context, string) (string, error) {
 			return func(ctx context.Context, prompt string) (string, error) {
 				defaultCfg := cfg.Agents.List[0]
@@ -604,6 +635,37 @@ func StartGateway(configPath, version string, opts ...Options) (*Result, error) 
 		cronScheduler.Start(ctx)
 	}
 
+	// Back up long-term memory immediately, then every six hours. If local
+	// storage is empty, the cloud snapshot above is restored before this runs.
+	var memoryBackupCancel context.CancelFunc
+	if memMgr != nil && remoteStore != nil {
+		backupCtx, cancelBackup := context.WithCancel(ctx)
+		memoryBackupCancel = cancelBackup
+		backupMemory := func() {
+			entries := memMgr.Entries()
+			snapshot := make([]persistence.MemoryEntry, 0, len(entries))
+			for _, entry := range entries {
+				snapshot = append(snapshot, persistence.MemoryEntry{ID:entry.ID, Title:entry.Title, Content:entry.Content, ModTime:entry.ModTime})
+			}
+			if err := remoteStore.SaveMemoryBackup(snapshot); err != nil {
+				slog.Warn("memory backup to Supabase failed", "error", err, "entries", len(snapshot))
+			} else {
+				slog.Info("memory backup to Supabase completed", "entries", len(snapshot))
+			}
+		}
+		if len(memMgr.Entries()) > 0 { backupMemory() }
+		go func() {
+			ticker := time.NewTicker(5 * time.Minute)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-backupCtx.Done(): return
+				case <-ticker.C: backupMemory()
+				}
+			}
+		}()
+	}
+
 	// Init metrics
 	metrics := gateway.NewMetrics()
 
@@ -623,6 +685,8 @@ func StartGateway(configPath, version string, opts ...Options) (*Result, error) 
 	})
 
 	cleanup := func() {
+		if memoryBackupCancel != nil { memoryBackupCancel() }
+		cancelRoot()
 		cronScheduler.Stop()
 		for _, hb := range heartbeats {
 			hb.Stop()

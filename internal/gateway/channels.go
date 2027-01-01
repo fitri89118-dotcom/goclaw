@@ -316,30 +316,35 @@ func (cm *ChannelManager) handleMessage(ctx context.Context, ch channel.Channel,
 	if cm.jobScheduler != nil { tools.RegisterCron(toolReg, cm.jobScheduler) }
 	tools.RegisterSendMessage(toolReg, cm)
 
-	// Apply agent tool policy. Configuring MAIGRET_URL is an explicit
-	// opt-in to the Maigret integration, so expose its tool even when an
-	// older persisted allow-list predates the integration. Explicit deny
-	// rules always take precedence.
+	// Add integrations to older persisted allow-lists when they are configured.
+	// Explicit deny rules always take precedence.
 	allowTools := append([]string(nil), agentCfg.Tools.Allow...)
-	maigretConfigured := strings.TrimSpace(os.Getenv("MAIGRET_URL")) != ""
-	maigretDenied := false
-	for _, denied := range agentCfg.Tools.Deny {
-		if denied == "*" || denied == "maigret_username_search" {
-			maigretDenied = true
-			break
-		}
+	enabledTools := []string{"research_website"}
+	if strings.TrimSpace(os.Getenv("MAIGRET_URL")) != "" {
+		enabledTools = append(enabledTools, "maigret_username_search")
+		slog.Info("Maigret tool enabled because MAIGRET_URL is configured")
 	}
-	if maigretConfigured && !maigretDenied && len(allowTools) > 0 {
-		found := false
-		for _, allowed := range allowTools {
-			if allowed == "*" || allowed == "maigret_username_search" {
-				found = true
+	for _, toolName := range enabledTools {
+		denied := false
+		for _, name := range agentCfg.Tools.Deny {
+			if name == "*" || name == toolName {
+				denied = true
 				break
 			}
 		}
-		if !found {
-			allowTools = append(allowTools, "maigret_username_search")
-			slog.Info("Maigret tool enabled because MAIGRET_URL is configured")
+		if denied || len(allowTools) == 0 {
+			continue
+		}
+		allowed := false
+		for _, name := range allowTools {
+			if name == "*" || name == toolName {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			allowTools = append(allowTools, toolName)
+			slog.Info("research tool enabled for existing agent allow-list", "tool", toolName)
 		}
 	}
 	var executor tools.Executor = toolReg

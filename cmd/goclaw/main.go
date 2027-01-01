@@ -203,8 +203,8 @@ func runStart(configPath string) error {
 		}
 	}()
 
-	<-stop
-	slog.Info("shutting down gateway...")
+	sig := <-stop
+	slog.Info("shutting down gateway...", "signal", sig.String())
 	result.Cleanup()
 	return nil
 }

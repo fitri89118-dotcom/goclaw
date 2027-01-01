@@ -100,7 +100,7 @@ func TestAssembleMessagesUserAndAssistant(t *testing.T) {
 }
 
 func TestAssembleMessagesToolCallAndResult(t *testing.T) {
-	tc := session.ToolCallEntry("tc_1", "bash", json.RawMessage(`{"command":"echo hi"}`))
+	tc := session.ToolCallEntry("tc_1", "bash", json.RawMessage(`{"command":"echo hi"}`), nil)
 	tr := session.ToolResultEntry("tc_1", "hi\n", "", nil)
 
 	history := []session.SessionEntry{
@@ -152,7 +152,7 @@ func TestAssembleMessagesEmpty(t *testing.T) {
 
 func TestAssembleMessagesOrphanedToolCall(t *testing.T) {
 	// Simulate an interrupted session: tool_call without tool_result, followed by a new user message
-	tc := session.ToolCallEntry("tc_orphan", "bash", json.RawMessage(`{"command":"pwd"}`))
+	tc := session.ToolCallEntry("tc_orphan", "bash", json.RawMessage(`{"command":"pwd"}`), nil)
 
 	history := []session.SessionEntry{
 		session.UserMessageEntry("run pwd"),
@@ -179,7 +179,7 @@ func TestAssembleMessagesOrphanedToolCall(t *testing.T) {
 
 func TestAssembleMessagesOrphanedToolCallAtEnd(t *testing.T) {
 	// Tool call at end of history with no result and no following message
-	tc := session.ToolCallEntry("tc_end", "bash", json.RawMessage(`{"command":"ls"}`))
+	tc := session.ToolCallEntry("tc_end", "bash", json.RawMessage(`{"command":"ls"}`), nil)
 
 	history := []session.SessionEntry{
 		session.UserMessageEntry("list files"),

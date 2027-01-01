@@ -50,6 +50,16 @@ func (r *supabaseSessionStore) load(agentID, key string) ([]SessionEntry, bool, 
 	return rows[0].Entries,true,nil
 }
 
+
+type remoteSessionHistory struct { Key string `json:"session_key"`; Entries []SessionEntry `json:"entries"` }
+func (r *supabaseSessionStore) listRecent(agentID, excludeKey string, limit int) ([]remoteSessionHistory,error) {
+ q:="goclaw_sessions?select=session_key,entries&agent_id=eq."+url.QueryEscape(agentID)+"&order=last_activity.desc&limit="+fmt.Sprintf("%d",limit)
+ resp,err:=r.request(context.Background(),http.MethodGet,q,nil,""); if err!=nil{return nil,err}; defer resp.Body.Close()
+ if resp.StatusCode!=http.StatusOK {body,_:=io.ReadAll(io.LimitReader(resp.Body,4096));return nil,fmt.Errorf("Supabase history status %d: %s",resp.StatusCode,string(body))}
+ var rows []remoteSessionHistory; if err:=json.NewDecoder(io.LimitReader(resp.Body,4*1024*1024)).Decode(&rows);err!=nil{return nil,err}
+ out:=rows[:0];for _,row:=range rows{if row.Key!=excludeKey{out=append(out,row)}};return out,nil
+}
+
 func (r *supabaseSessionStore) save(sess *Session) error {
 	entries := sess.Entries()
 	if len(entries)>100 { entries=entries[len(entries)-100:] }

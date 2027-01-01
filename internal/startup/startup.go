@@ -635,14 +635,19 @@ func StartGateway(configPath, version string, opts ...Options) (*Result, error) 
 		cronScheduler.Start(ctx)
 	}
 
-	// Back up long-term memory immediately, then every six hours. If local
-	// storage is empty, the cloud snapshot above is restored before this runs.
+	// Back up long-term memory immediately when available, then every five minutes.
+	// Never upload an empty snapshot: a transient restore/read failure must not
+	// replace a valid cloud backup with an empty one.
 	var memoryBackupCancel context.CancelFunc
 	if memMgr != nil && remoteStore != nil {
 		backupCtx, cancelBackup := context.WithCancel(ctx)
 		memoryBackupCancel = cancelBackup
 		backupMemory := func() {
 			entries := memMgr.Entries()
+			if len(entries) == 0 {
+				slog.Info("skipping empty memory backup; existing cloud snapshot preserved")
+				return
+			}
 			snapshot := make([]persistence.MemoryEntry, 0, len(entries))
 			for _, entry := range entries {
 				snapshot = append(snapshot, persistence.MemoryEntry{ID:entry.ID, Title:entry.Title, Content:entry.Content, ModTime:entry.ModTime})
@@ -653,7 +658,7 @@ func StartGateway(configPath, version string, opts ...Options) (*Result, error) 
 				slog.Info("memory backup to Supabase completed", "entries", len(snapshot))
 			}
 		}
-		if len(memMgr.Entries()) > 0 { backupMemory() }
+		backupMemory()
 		go func() {
 			ticker := time.NewTicker(5 * time.Minute)
 			defer ticker.Stop()

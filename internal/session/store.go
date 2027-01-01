@@ -271,10 +271,19 @@ func (s *Store) Rename(agentID, oldKey, newKey string) error {
 		return fmt.Errorf("session %q already exists", newKey)
 	}
 
-	return os.Rename(oldPath, newPath)
+	if err := os.Rename(oldPath, newPath); err != nil {
+		return err
+	}
+	if s.remote != nil {
+		if err := s.remote.rename(agentID, oldKey, newKey); err != nil {
+			slog.Error("Supabase session rename failed; old cloud copy retained when possible", "agent", agentID, "old_key", oldKey, "new_key", newKey, "error", err)
+			return fmt.Errorf("session renamed locally but Supabase rename failed: %w", err)
+		}
+	}
+	return nil
 }
 
-// Delete removes a session's JSONL file.
+// Delete removes a session's JSONL file and its remote snapshot.
 func (s *Store) Delete(agentID, key string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -282,6 +291,11 @@ func (s *Store) Delete(agentID, key string) error {
 	path := s.sessionPath(agentID, key)
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("remove session file: %w", err)
+	}
+	if s.remote != nil {
+		if err := s.remote.delete(agentID, key); err != nil {
+			return fmt.Errorf("session deleted locally but Supabase cleanup failed: %w", err)
+		}
 	}
 	return nil
 }

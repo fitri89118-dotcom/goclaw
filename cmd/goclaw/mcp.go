@@ -41,7 +41,7 @@ func mcpCmd() *cobra.Command {
 				if req.Params == nil {
 					return nil, fmt.Errorf("missing tool parameters")
 				}
-				out, err := memoryTool.Execute(ctx, "memory", req.Params.Arguments)
+				out, err := memoryTool.Execute(ctx, req.Params.Arguments)
 				if err != nil {
 					return nil, fmt.Errorf("execute memory tool: %w", err)
 				}

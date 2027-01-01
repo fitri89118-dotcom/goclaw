@@ -25,6 +25,9 @@ type memoryInput struct {
 	Category   string   `json:"category,omitempty"`
 	Tags       []string `json:"tags,omitempty"`
 	Importance int      `json:"importance,omitempty"`
+	Source string `json:"source,omitempty"`
+	Confidence string `json:"confidence,omitempty"`
+	Status string `json:"status,omitempty"`
 }
 
 var memoryIDPattern = regexp.MustCompile(`[^a-z0-9-]+`)
@@ -46,7 +49,10 @@ func (t *MemoryTool) Parameters() json.RawMessage {
 			"query":{"type":"string","description":"Search terms"},
 			"category":{"type":"string","description":"preference, project, decision, fact, workflow, or lesson"},
 			"tags":{"type":"array","items":{"type":"string"},"description":"A few short retrieval tags"},
-			"importance":{"type":"integer","minimum":1,"maximum":5}
+			"importance":{"type":"integer","minimum":1,"maximum":5},
+			"source":{"type":"string","description":"Evidence origin: user statement, document, URL, or observation"},
+			"confidence":{"type":"string","enum":["high","medium","low"]},
+			"status":{"type":"string","enum":["verified","reported","inferred","disputed"]}
 		},
 		"required":["action"]
 	}`)
@@ -69,7 +75,7 @@ func memoryBody(content string) string {
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
 		if !seenBody {
-			if strings.HasPrefix(trimmed, "# ") || strings.HasPrefix(strings.ToLower(trimmed), "category:") || strings.HasPrefix(strings.ToLower(trimmed), "importance:") || strings.HasPrefix(strings.ToLower(trimmed), "tags:") || trimmed == "" {
+			if strings.HasPrefix(trimmed, "# ") || strings.HasPrefix(strings.ToLower(trimmed), "category:") || strings.HasPrefix(strings.ToLower(trimmed), "importance:") || strings.HasPrefix(strings.ToLower(trimmed), "tags:") || strings.HasPrefix(strings.ToLower(trimmed), "source:") || strings.HasPrefix(strings.ToLower(trimmed), "confidence:") || strings.HasPrefix(strings.ToLower(trimmed), "status:") || trimmed == "" {
 				continue
 			}
 			seenBody = true
@@ -156,6 +162,11 @@ func (t *MemoryTool) Execute(ctx context.Context, raw json.RawMessage) (ToolResu
 
 		var b strings.Builder
 		fmt.Fprintf(&b, "# %s\n\nCategory: %s\nImportance: %d/5\n", title, category, in.Importance)
+		source := strings.TrimSpace(in.Source); if len(source) > 500 { source = source[:500] }
+		confidence := strings.ToLower(strings.TrimSpace(in.Confidence)); if confidence != "high" && confidence != "medium" && confidence != "low" { confidence = "medium" }
+		status := strings.ToLower(strings.TrimSpace(in.Status)); if status != "verified" && status != "reported" && status != "inferred" && status != "disputed" { status = "reported" }
+		if source != "" { fmt.Fprintf(&b, "Source: %s\\n", source) }
+		fmt.Fprintf(&b, "Confidence: %s\\nStatus: %s\\n", confidence, status)
 		if len(tags) > 0 {
 			fmt.Fprintf(&b, "Tags: %s\n", strings.Join(tags, ", "))
 		}

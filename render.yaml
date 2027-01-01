@@ -24,5 +24,9 @@ services:
         value: https://pfauyllcbamyeagrmykp.supabase.co
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
+      - key: MAIGRET_URL
+        value: https://maigret-web-0rsv.onrender.com
+      - key: MAIGRET_WEB_PASSWORD
+        sync: false
       - key: GATEWAY_AUTH_TOKEN
         generateValue: true

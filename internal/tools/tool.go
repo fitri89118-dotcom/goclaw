@@ -109,6 +109,7 @@ func RegisterCoreTools(reg *Registry, workDir string, execPolicy *ExecPolicy) {
 	reg.Register(&WebFetchTool{})
 	reg.Register(&WebSearchTool{})
 	reg.Register(&BrowserTool{})
+	reg.Register(NewMaigretTool())
 }
 
 // validatePathInWorkDir ensures that the resolved path is within the workspace.

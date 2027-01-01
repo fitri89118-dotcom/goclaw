@@ -27,6 +27,12 @@ GoClaw connects messaging channels (Telegram, WhatsApp, CLI) to LLMs (Claude, GP
 - **WebSocket API** — JSON-RPC 2.0 control plane for programmatic access
 - **Local-first** — filesystem remains the fast cache; optional Supabase storage protects sessions, cron jobs, and memory backups
 
+### Maigret OSINT username search
+
+GoClaw includes an optional `maigret_username_search` tool that connects to an existing Maigret web deployment through its CSRF-protected live-scan interface. Configure `MAIGRET_URL` to the Maigret service URL. If Maigret Basic Auth is enabled, set `MAIGRET_WEB_PASSWORD` as a secret. The tool checks one user-supplied public username, returns profile links and a report link, and does not install Python or Maigret inside the 512MB GoClaw container.
+
+Use only for legitimate, authorized research and self-audits. Results are leads, not proof of identity; matching usernames can belong to different people. Do not use this feature to identify, locate, or profile private individuals or to collect sensitive personal information. Maigret's web interface and report routes may change; if the bridge reports a CSRF or route error, update the adapter against the deployed Maigret version.
+
 ## Reliability monitoring\n\nWhen Supabase is configured with `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`, GoClaw stores dynamic cron definitions in `goclaw_cron_jobs` and memory snapshots in `goclaw_memory_backups`. The service restores these on startup, keeps a local cron cache, and checks Telegram polling, Supabase connectivity, and observed AI execution failures every two minutes. Telegram alerts require `TELEGRAM_NOTIFY_CHAT_ID`.\n\n## Why Go?
 
 | | OpenClaw (Node.js) | GoClaw (Go) |

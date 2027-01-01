@@ -80,3 +80,33 @@ func (r *supabaseSessionStore) save(sess *Session) error {
 }
 
 func strconvQuote(s string) string { b,_:=json.Marshal(s); return string(b) }
+
+
+func (r *supabaseSessionStore) delete(agentID, key string) error {
+	q := "goclaw_sessions?agent_id=eq." + url.QueryEscape(agentID) + "&session_key=eq." + url.QueryEscape(key)
+	resp, err := r.request(context.Background(), http.MethodDelete, q, nil, "return=minimal")
+	if err != nil { return err }
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return fmt.Errorf("Supabase session delete status %d: %s", resp.StatusCode, string(body))
+	}
+	return nil
+}
+
+// rename copies the remote snapshot to the new key before deleting the old key.
+// If the copy fails, the old remote record remains available for recovery.
+func (r *supabaseSessionStore) rename(agentID, oldKey, newKey string) error {
+	entries, found, err := r.load(agentID, oldKey)
+	if err != nil { return err }
+	if !found { return nil }
+	sess := NewSession(agentID, newKey)
+	for _, entry := range entries {
+		sess.entries = append(sess.entries, entry)
+		sess.entryMap[entry.ID] = &sess.entries[len(sess.entries)-1]
+		sess.leafID = entry.ID
+	}
+	if err := r.save(sess); err != nil { return fmt.Errorf("copy renamed session to Supabase: %w", err) }
+	if err := r.delete(agentID, oldKey); err != nil { return fmt.Errorf("remove old Supabase session after rename: %w", err) }
+	return nil
+}

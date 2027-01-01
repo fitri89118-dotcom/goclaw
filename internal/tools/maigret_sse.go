@@ -1,9 +1,11 @@
 package tools
 
 import (
+	"context"
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 )
 
 type maigretLiveFinding struct {
@@ -64,5 +66,20 @@ func maigretPartialResult(username, reason string, findings []maigretLiveFinding
 			"partial": true,
 			"confidence_level": "possible_username_match",
 		},
+	}
+}
+
+
+// waitMaigretRetry applies a small bounded backoff and stops promptly when the
+// parent tool execution is cancelled.
+func waitMaigretRetry(ctx context.Context, attempt int) bool {
+	delay := time.Duration(attempt+1) * 1500 * time.Millisecond
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
 	}
 }

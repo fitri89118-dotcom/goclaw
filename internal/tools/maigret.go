@@ -110,89 +110,127 @@ func (t *MaigretTool) Execute(ctx context.Context, raw json.RawMessage) (ToolRes
 		return ToolResult{Error: "Maigret returned an unexpected scan response: " + strings.TrimSpace(string(body))}, nil
 	}
 
-	streamResp, err := get("/api/scan/"+url.PathEscape(started.JobID)+"/stream")
-	if err != nil { return ToolResult{Error: "could not follow Maigret scan progress: " + err.Error()}, nil }
-	defer streamResp.Body.Close()
-	if streamResp.StatusCode != http.StatusOK { return ToolResult{Error: fmt.Sprintf("Maigret progress stream returned HTTP %d", streamResp.StatusCode)}, nil }
-	scanner := bufio.NewScanner(io.LimitReader(streamResp.Body, 2*1024*1024))
-	scanner.Buffer(make([]byte, 4096), 1024*1024)
 	redirectPath := ""
 	scanError := ""
 	sseType := ""
+	streamFailure := ""
 	var liveFindings []maigretLiveFinding
 	seenFindings := make(map[string]bool)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if strings.HasPrefix(line, "event:") {
-			sseType = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
-			continue
-		}
-		if line == "" || strings.HasPrefix(line, ":") || !strings.HasPrefix(line, "data:") {
-			continue // ignore SSE comments and keep-alive frames
-		}
-		var event struct {
-			Type string `json:"type"`
-			Status string `json:"status"`
-			Redirect string `json:"redirect"`
-			URL string `json:"url"`
-			ResultsURL string `json:"results_url"`
-			Message string `json:"message"`
-			Error string `json:"error"`
-			Site string `json:"site"`
-		}
-		if err := json.Unmarshal([]byte(strings.TrimSpace(strings.TrimPrefix(line, "data:"))), &event); err != nil {
-			sseType = ""
-			continue
-		}
-		eventType := strings.ToLower(strings.TrimSpace(event.Type))
-		if eventType == "" { eventType = strings.ToLower(strings.TrimSpace(event.Status)) }
-		if eventType == "" { eventType = strings.ToLower(sseType) }
-		if eventType == "found" || eventType == "result" {
-			liveFindings = appendMaigretFinding(liveFindings, seenFindings, event.Site, event.URL, base.Host)
-		}
-		if eventType == "error" || event.Error != "" {
-			scanError = event.Message
-			if scanError == "" { scanError = event.Error }
-		}
-		if redirectPath == "" {
-			redirectPath = event.Redirect
-			if redirectPath == "" { redirectPath = event.ResultsURL }
-			if redirectPath == "" && (eventType == "done" || eventType == "complete" || eventType == "completed" || eventType == "finished" || eventType == "success") {
-				redirectPath = event.URL
-			}
-		}
-		sseType = ""
-		if redirectPath != "" {
+
+	// The Maigret worker can outlive an individual SSE connection. Reconnect a
+	// small number of times after EOF/network errors; deduplication prevents
+	// replayed events from appearing twice. A restarted Maigret process may
+	// still lose its in-memory job, in which case we preserve collected leads.
+	for reconnect := 0; reconnect <= 2 && redirectPath == "" && scanError == ""; reconnect++ {
+		streamResp, streamErr := get("/api/scan/"+url.PathEscape(started.JobID)+"/stream")
+		if streamErr != nil {
+			streamFailure = streamErr.Error()
+			if reconnect < 2 && waitMaigretRetry(ctx, reconnect) { continue }
 			break
 		}
-	}
-	if err := scanner.Err(); err != nil {
-		if len(liveFindings) > 0 { return maigretPartialResult(username, "progress stream interrupted: "+err.Error(), liveFindings), nil }
-		return ToolResult{Error: "Maigret progress stream failed: " + err.Error()}, nil
+		if streamResp.StatusCode != http.StatusOK {
+			status := streamResp.StatusCode
+			io.Copy(io.Discard, io.LimitReader(streamResp.Body, 64*1024))
+			streamResp.Body.Close()
+			streamFailure = fmt.Sprintf("Maigret progress stream returned HTTP %d", status)
+			if status >= 500 && reconnect < 2 && waitMaigretRetry(ctx, reconnect) { continue }
+			break
+		}
+
+		scanner := bufio.NewScanner(io.LimitReader(streamResp.Body, 2*1024*1024))
+		scanner.Buffer(make([]byte, 4096), 1024*1024)
+		for scanner.Scan() {
+			line := strings.TrimSpace(scanner.Text())
+			if strings.HasPrefix(line, "event:") {
+				sseType = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
+				continue
+			}
+			if line == "" || strings.HasPrefix(line, ":") || !strings.HasPrefix(line, "data:") {
+				continue // ignore SSE comments and keep-alive frames
+			}
+			var event struct {
+				Type string `json:"type"`
+				Status string `json:"status"`
+				Redirect string `json:"redirect"`
+				URL string `json:"url"`
+				ResultsURL string `json:"results_url"`
+				Message string `json:"message"`
+				Error string `json:"error"`
+				Site string `json:"site"`
+			}
+			if err := json.Unmarshal([]byte(strings.TrimSpace(strings.TrimPrefix(line, "data:"))), &event); err != nil {
+				sseType = ""
+				continue
+			}
+			eventType := strings.ToLower(strings.TrimSpace(event.Type))
+			if eventType == "" { eventType = strings.ToLower(strings.TrimSpace(event.Status)) }
+			if eventType == "" { eventType = strings.ToLower(sseType) }
+			if eventType == "found" || eventType == "result" {
+				liveFindings = appendMaigretFinding(liveFindings, seenFindings, event.Site, event.URL, base.Host)
+			}
+			if eventType == "error" || event.Error != "" {
+				scanError = event.Message
+				if scanError == "" { scanError = event.Error }
+			}
+			if redirectPath == "" {
+				redirectPath = event.Redirect
+				if redirectPath == "" { redirectPath = event.ResultsURL }
+				if redirectPath == "" && (eventType == "done" || eventType == "complete" || eventType == "completed" || eventType == "finished" || eventType == "success") {
+					redirectPath = event.URL
+				}
+			}
+			sseType = ""
+			if redirectPath != "" { break }
+		}
+		scanErr := scanner.Err()
+		streamResp.Body.Close()
+		if scanErr != nil { streamFailure = scanErr.Error() } else { streamFailure = "Maigret progress stream closed before a completion event" }
+		if redirectPath == "" && scanError == "" && reconnect < 2 {
+			if waitMaigretRetry(ctx, reconnect) { continue }
+		}
+		break
 	}
 	if redirectPath == "" {
 		reason := scanError
+		if reason == "" && streamFailure != "" { reason = "progress stream interrupted: " + streamFailure }
 		if reason == "" { reason = "the service ended the scan without generating a report page" }
 		if len(liveFindings) > 0 { return maigretPartialResult(username, reason, liveFindings), nil }
 		if scanError != "" { return ToolResult{Error: "Maigret scan failed: " + scanError}, nil }
+		if streamFailure != "" { return ToolResult{Error: "Maigret progress stream failed: " + streamFailure}, nil }
 		return ToolResult{Error: "Maigret scan ended without a results page or streamed profile findings. The service may have timed out, restarted, or changed its web interface."}, nil
 	}
 	resultURL, err := base.Parse(redirectPath)
 	if err != nil { return ToolResult{Error: "Maigret returned an invalid results link"}, nil }
-	resultResp, err := get(resultURL.RequestURI())
-	if err != nil {
-		if len(liveFindings) > 0 { return maigretPartialResult(username, "report page unavailable: "+err.Error(), liveFindings), nil }
-		return ToolResult{Error: "scan completed but results page could not be loaded: " + err.Error()}, nil
+	// The worker may emit its terminal redirect just before the report is
+	// fully written. Retry transient network failures, 404s, and 5xx responses
+	// briefly before falling back to the already collected live findings.
+	var resultResp *http.Response
+	var reportErr error
+	var reportStatus int
+	for attempt := 0; attempt < 4; attempt++ {
+		resultResp, reportErr = get(resultURL.RequestURI())
+		if reportErr == nil {
+			reportStatus = resultResp.StatusCode
+			if reportStatus == http.StatusOK { break }
+			io.Copy(io.Discard, io.LimitReader(resultResp.Body, 64*1024))
+			resultResp.Body.Close()
+			if reportStatus != http.StatusNotFound && reportStatus < 500 { break }
+		}
+		if attempt < 3 && !waitMaigretRetry(ctx, attempt) { break }
+	}
+	if reportErr != nil {
+		if len(liveFindings) > 0 { return maigretPartialResult(username, "report page unavailable after retries: "+reportErr.Error(), liveFindings), nil }
+		return ToolResult{Error: "scan completed but results page could not be loaded after retries: " + reportErr.Error()}, nil
+	}
+	if reportStatus != http.StatusOK {
+		if len(liveFindings) > 0 { return maigretPartialResult(username, fmt.Sprintf("report page remained unavailable after retries (HTTP %d)", reportStatus), liveFindings), nil }
+		return ToolResult{Error: fmt.Sprintf("scan completed but results page remained unavailable after retries (HTTP %d)", reportStatus)}, nil
 	}
 	resultHTML, readErr := io.ReadAll(io.LimitReader(resultResp.Body, 2*1024*1024))
 	resultResp.Body.Close()
 	if readErr != nil {
 		if len(liveFindings) > 0 { return maigretPartialResult(username, "report page read failed: "+readErr.Error(), liveFindings), nil }
 		return ToolResult{Error: "scan completed but results could not be read: " + readErr.Error()}, nil
-	}
-	if resultResp.StatusCode != http.StatusOK {
-		if len(liveFindings) > 0 { return maigretPartialResult(username, fmt.Sprintf("report page returned HTTP %d", resultResp.StatusCode), liveFindings), nil }
-		return ToolResult{Error: fmt.Sprintf("scan completed but results page returned HTTP %d", resultResp.StatusCode)}, nil
 	}
 
 	var out strings.Builder

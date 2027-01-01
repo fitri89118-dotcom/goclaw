@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -49,5 +50,13 @@ func TestMaigretConfidenceGuideDefinesEvidenceLevels(t *testing.T) {
 		if !strings.Contains(out.String(), level) {
 			t.Fatalf("confidence guide missing %s", level)
 		}
+	}
+}
+
+func TestWaitMaigretRetryStopsWhenContextIsCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if waitMaigretRetry(ctx, 0) {
+		t.Fatal("expected retry wait to stop for a cancelled context")
 	}
 }

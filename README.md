@@ -16,18 +16,18 @@ GoClaw connects messaging channels (Telegram, WhatsApp, CLI) to LLMs (Claude, GP
 - **Model-agnostic** — Claude, GPT, Gemini, DeepSeek, Ollama, LM Studio, or any OpenAI-compatible API
 - **Multi-agent** — run multiple agents with different models, tools, and personas
 - **Inter-agent delegation** — agents can delegate subtasks to other agents via the `ask_agent` tool
-- **Persistent memory** — BM25 search over Markdown files, recalled automatically each turn
+- **Persistent memory** — BM25 search over Markdown files, recalled automatically each turn, with optional five-minute Supabase snapshots and startup restore
 - **Skill system** — Markdown files with YAML frontmatter, selectively injected per-turn based on relevance
 - **Heartbeat daemon** — proactive agent actions on a schedule via HEARTBEAT.md checklists
-- **Cron jobs** — recurring prompts on configurable intervals, with pause/resume/remove management
+- **Cron jobs** — recurring prompts on configurable intervals, with pause/resume/remove management and optional Supabase-backed persistence across redeploys
 - **Vision/image support** — send photos via Telegram, WhatsApp, or CLI and the LLM describes/analyzes them
 - **Tool policies** — per-agent allow/deny lists for all ten tools
 - **Session persistence** — append-only JSONL files with DAG structure and branching
 - **Config hot-reload** — edit goclaw.json5 while running, changes apply immediately
 - **WebSocket API** — JSON-RPC 2.0 control plane for programmatic access
-- **Local-first** — all data lives on your filesystem, no external database
+- **Local-first** — filesystem remains the fast cache; optional Supabase storage protects sessions, cron jobs, and memory backups
 
-## Why Go?
+## Reliability monitoring\n\nWhen Supabase is configured with `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`, GoClaw stores dynamic cron definitions in `goclaw_cron_jobs` and memory snapshots in `goclaw_memory_backups`. The service restores these on startup, keeps a local cron cache, and checks Telegram polling, Supabase connectivity, and observed AI execution failures every two minutes. Telegram alerts require `TELEGRAM_NOTIFY_CHAT_ID`.\n\n## Why Go?
 
 | | OpenClaw (Node.js) | GoClaw (Go) |
 |---|---|---|

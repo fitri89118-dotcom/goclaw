@@ -208,6 +208,23 @@ func (m *Manager) Delete(id string) error {
 	return nil
 }
 
+// Restore imports a validated cloud snapshot into the local Markdown store.
+// Existing entries are replaced only when the caller has decided the local store is empty.
+func (m *Manager) Restore(entries []Entry) error {
+	if len(entries) > 1000 {
+		return fmt.Errorf("memory restore exceeds 1000-entry safety limit")
+	}
+	for _, entry := range entries {
+		if strings.TrimSpace(entry.ID) == "" || len(entry.ID) > 160 || strings.ContainsAny(entry.ID, "/\\\\") {
+			continue
+		}
+		if err := m.Save(entry.ID, entry.Content); err != nil {
+			return err
+		}
+	}
+	return m.Load()
+}
+
 // FormatForPrompt formats relevant memory entries for injection into the system prompt.
 func FormatForPrompt(entries []Entry) string {
 	if len(entries) == 0 { return "" }

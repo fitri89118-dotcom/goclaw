@@ -27,6 +27,7 @@ type Monitor struct {
 	lastState map[string]string
 	lastProviderFailure time.Time
 	lastProviderError string
+	lastProviderAlert time.Time
 }
 
 func New(store *persistence.Store, sender Sender, telegramStatus func() channel.ChannelStatus, providerCount int) *Monitor {
@@ -63,9 +64,11 @@ func (m *Monitor) ReportProviderFailure(err error) {
 	m.mu.Lock()
 	m.lastProviderFailure = time.Now()
 	m.lastProviderError = err.Error()
+	shouldAlert := time.Since(m.lastProviderAlert) >= 10*time.Minute
+	if shouldAlert { m.lastProviderAlert = time.Now() }
 	m.mu.Unlock()
 	slog.Error("self-monitor detected AI execution failure", "error", err)
-	m.notify("AI provider/agent execution reported an error: " + err.Error())
+	if shouldAlert { m.notify("AI provider/agent execution reported an error: " + err.Error()) }
 }
 
 func (m *Monitor) check(ctx context.Context) {

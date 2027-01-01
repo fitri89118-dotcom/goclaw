@@ -119,6 +119,8 @@ func (t *MaigretTool) Execute(ctx context.Context, raw json.RawMessage) (ToolRes
 	redirectPath := ""
 	scanError := ""
 	sseType := ""
+	var liveFindings []maigretLiveFinding
+	seenFindings := make(map[string]bool)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if strings.HasPrefix(line, "event:") {
@@ -136,6 +138,7 @@ func (t *MaigretTool) Execute(ctx context.Context, raw json.RawMessage) (ToolRes
 			ResultsURL string `json:"results_url"`
 			Message string `json:"message"`
 			Error string `json:"error"`
+			Site string `json:"site"`
 		}
 		if err := json.Unmarshal([]byte(strings.TrimSpace(strings.TrimPrefix(line, "data:"))), &event); err != nil {
 			sseType = ""
@@ -144,6 +147,9 @@ func (t *MaigretTool) Execute(ctx context.Context, raw json.RawMessage) (ToolRes
 		eventType := strings.ToLower(strings.TrimSpace(event.Type))
 		if eventType == "" { eventType = strings.ToLower(strings.TrimSpace(event.Status)) }
 		if eventType == "" { eventType = strings.ToLower(sseType) }
+		if eventType == "found" || eventType == "result" {
+			liveFindings = appendMaigretFinding(liveFindings, seenFindings, event.Site, event.URL, base.Host)
+		}
 		if eventType == "error" || event.Error != "" {
 			scanError = event.Message
 			if scanError == "" { scanError = event.Error }
@@ -160,19 +166,34 @@ func (t *MaigretTool) Execute(ctx context.Context, raw json.RawMessage) (ToolRes
 			break
 		}
 	}
-	if err := scanner.Err(); err != nil { return ToolResult{Error: "Maigret progress stream failed: " + err.Error()}, nil }
+	if err := scanner.Err(); err != nil {
+		if len(liveFindings) > 0 { return maigretPartialResult(username, "progress stream interrupted: "+err.Error(), liveFindings), nil }
+		return ToolResult{Error: "Maigret progress stream failed: " + err.Error()}, nil
+	}
 	if redirectPath == "" {
+		reason := scanError
+		if reason == "" { reason = "the service ended the scan without generating a report page" }
+		if len(liveFindings) > 0 { return maigretPartialResult(username, reason, liveFindings), nil }
 		if scanError != "" { return ToolResult{Error: "Maigret scan failed: " + scanError}, nil }
-		return ToolResult{Error: "Maigret scan ended without a results page. The service may have timed out, returned an unsupported SSE event, or changed its web interface; check the Maigret service logs and try again."}, nil
+		return ToolResult{Error: "Maigret scan ended without a results page or streamed profile findings. The service may have timed out, restarted, or changed its web interface."}, nil
 	}
 	resultURL, err := base.Parse(redirectPath)
 	if err != nil { return ToolResult{Error: "Maigret returned an invalid results link"}, nil }
 	resultResp, err := get(resultURL.RequestURI())
-	if err != nil { return ToolResult{Error: "scan completed but results page could not be loaded: " + err.Error()}, nil }
+	if err != nil {
+		if len(liveFindings) > 0 { return maigretPartialResult(username, "report page unavailable: "+err.Error(), liveFindings), nil }
+		return ToolResult{Error: "scan completed but results page could not be loaded: " + err.Error()}, nil
+	}
 	resultHTML, readErr := io.ReadAll(io.LimitReader(resultResp.Body, 2*1024*1024))
 	resultResp.Body.Close()
-	if readErr != nil { return ToolResult{Error: "scan completed but results could not be read: " + readErr.Error()}, nil }
-	if resultResp.StatusCode != http.StatusOK { return ToolResult{Error: fmt.Sprintf("scan completed but results page returned HTTP %d", resultResp.StatusCode)}, nil }
+	if readErr != nil {
+		if len(liveFindings) > 0 { return maigretPartialResult(username, "report page read failed: "+readErr.Error(), liveFindings), nil }
+		return ToolResult{Error: "scan completed but results could not be read: " + readErr.Error()}, nil
+	}
+	if resultResp.StatusCode != http.StatusOK {
+		if len(liveFindings) > 0 { return maigretPartialResult(username, fmt.Sprintf("report page returned HTTP %d", resultResp.StatusCode), liveFindings), nil }
+		return ToolResult{Error: fmt.Sprintf("scan completed but results page returned HTTP %d", resultResp.StatusCode)}, nil
+	}
 
 	var out strings.Builder
 	fmt.Fprintf(&out, "Maigret username scan completed for %q.\n\n", username)

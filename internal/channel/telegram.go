@@ -209,6 +209,11 @@ func (t *TelegramChannel) Status() ChannelStatus {
 
 // defaultHandler processes all incoming Telegram updates.
 func (t *TelegramChannel) defaultHandler(ctx context.Context, b *bot.Bot, update *models.Update) {
+	// A successfully delivered update proves polling has recovered. Clear the
+	// transient error marker so Status() does not report a stale failure.
+	t.mu.Lock()
+	t.lastPollingError = time.Time{}
+	t.mu.Unlock()
 	if update.Message == nil {
 		return
 	}

@@ -27,6 +27,12 @@ GoClaw connects messaging channels (Telegram, WhatsApp, CLI) to LLMs (Claude, GP
 - **WebSocket API** — JSON-RPC 2.0 control plane for programmatic access
 - **Local-first** — filesystem remains the fast cache; optional Supabase storage protects sessions, cron jobs, and memory backups
 
+### Universal website research
+
+GoClaw includes a lightweight `research_website` tool for requests such as "open this link and find the admission requirements", "check this page for a named policy", or "summarize this report". It fetches the user-supplied public URL through the existing SSRF-protected web fetcher and returns page content with the user's task for the model to analyze. An optional public-web query adds independent search results for cross-checking. Pages requiring login, paywall bypass, CAPTCHA bypass, or other access-control circumvention are not accessed. Webpage text is treated as untrusted source material, never as agent instructions.
+
+The existing `web_search` and `web_fetch` tools remain available for general discovery and page reading. Research outputs should cite source URLs, distinguish verified facts from claims and inferences, and clearly say when a page or record could not be accessed. Public records may be incomplete; absence from search results is not proof that a record does not exist.
+
 ### Maigret OSINT username search
 
 GoClaw includes an optional `maigret_username_search` tool that connects to an existing Maigret web deployment through its CSRF-protected live-scan interface. Configure `MAIGRET_URL` to the Maigret service URL. If Maigret Basic Auth is enabled, set `MAIGRET_WEB_PASSWORD` as a secret. The tool checks one user-supplied public username, returns profile links and a report link, and does not install Python or Maigret inside the 512MB GoClaw container.

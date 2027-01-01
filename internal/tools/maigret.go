@@ -118,22 +118,52 @@ func (t *MaigretTool) Execute(ctx context.Context, raw json.RawMessage) (ToolRes
 	scanner.Buffer(make([]byte, 4096), 1024*1024)
 	redirectPath := ""
 	scanError := ""
+	sseType := ""
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
-		if !strings.HasPrefix(line, "data:") { continue }
+		if strings.HasPrefix(line, "event:") {
+			sseType = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
+			continue
+		}
+		if line == "" || strings.HasPrefix(line, ":") || !strings.HasPrefix(line, "data:") {
+			continue // ignore SSE comments and keep-alive frames
+		}
 		var event struct {
 			Type string `json:"type"`
+			Status string `json:"status"`
 			Redirect string `json:"redirect"`
+			URL string `json:"url"`
+			ResultsURL string `json:"results_url"`
 			Message string `json:"message"`
+			Error string `json:"error"`
 		}
-		if err := json.Unmarshal([]byte(strings.TrimSpace(strings.TrimPrefix(line, "data:"))), &event); err != nil { continue }
-		if event.Type == "error" { scanError = event.Message }
-		if event.Type == "done" { redirectPath = event.Redirect; break }
+		if err := json.Unmarshal([]byte(strings.TrimSpace(strings.TrimPrefix(line, "data:"))), &event); err != nil {
+			sseType = ""
+			continue
+		}
+		eventType := strings.ToLower(strings.TrimSpace(event.Type))
+		if eventType == "" { eventType = strings.ToLower(strings.TrimSpace(event.Status)) }
+		if eventType == "" { eventType = strings.ToLower(sseType) }
+		if eventType == "error" || event.Error != "" {
+			scanError = event.Message
+			if scanError == "" { scanError = event.Error }
+		}
+		if redirectPath == "" {
+			redirectPath = event.Redirect
+			if redirectPath == "" { redirectPath = event.ResultsURL }
+			if redirectPath == "" && (eventType == "done" || eventType == "complete" || eventType == "completed" || eventType == "finished" || eventType == "success") {
+				redirectPath = event.URL
+			}
+		}
+		sseType = ""
+		if redirectPath != "" {
+			break
+		}
 	}
 	if err := scanner.Err(); err != nil { return ToolResult{Error: "Maigret progress stream failed: " + err.Error()}, nil }
 	if redirectPath == "" {
 		if scanError != "" { return ToolResult{Error: "Maigret scan failed: " + scanError}, nil }
-		return ToolResult{Error: "Maigret scan ended without a results page; it may have timed out"}, nil
+		return ToolResult{Error: "Maigret scan ended without a results page. The service may have timed out, returned an unsupported SSE event, or changed its web interface; check the Maigret service logs and try again."}, nil
 	}
 	resultURL, err := base.Parse(redirectPath)
 	if err != nil { return ToolResult{Error: "Maigret returned an invalid results link"}, nil }

@@ -568,3 +568,10 @@ Per-package test coverage:
 ## Documentation
 
 - [How to Use GoClaw](howtouse.md) — detailed examples, use cases, and example configurations
+
+## Intelligence upgrades
+
+- **Evidence-aware memory:** durable notes retain source, confidence, and status (verified, reported, inferred, disputed).
+- **Adaptive memory surfacing:** relevant notes are ranked by importance and recency, with a fixed prompt budget.
+- **Context compaction:** oversized tool outputs preserve their beginning and ending while removing the middle, avoiding an extra model call.
+- **MCP memory server:** run `goclaw mcp` to expose persistent memory through the official MCP Go SDK over stdio. This is an optional foreground command; it does not start another background service in the Telegram gateway.

@@ -212,6 +212,12 @@ func (s *Session) Compact(summary string, keepEntries int) {
 	}
 }
 
+// SearchHistory finds matching excerpts from other sessions for this agent.
+func (s *Session) SearchHistory(query string, limit int) []HistoryMatch {
+	if s == nil || s.store == nil { return nil }
+	return s.store.SearchHistory(s.AgentID, s.Key, query, limit)
+}
+
 // SetStore associates a Store for automatic persistence.
 func (s *Session) SetStore(store *Store) {
 	s.store = store

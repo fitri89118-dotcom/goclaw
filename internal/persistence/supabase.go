@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"os"
 	"strings"
 	"time"
@@ -103,7 +104,7 @@ type memoryBackup struct {
 
 func (s *Store) LoadMemoryBackup() ([]MemoryEntry, error) {
 	if s == nil { return nil, nil }
-	resp, err := s.request(context.Background(), http.MethodGet, "goclaw_memory_backups", "select=entries&backup_id=eq.primary&limit=1", nil, "")
+	resp, err := s.request(context.Background(), http.MethodGet, "goclaw_memory_backups", "select=entries,checksum&backup_id=eq.primary&limit=1", nil, "")
 	if err != nil { return nil, err }
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK { b,_:=io.ReadAll(io.LimitReader(resp.Body,4096)); return nil, fmt.Errorf("Supabase memory backup load status %d: %s",resp.StatusCode,string(b)) }
@@ -111,11 +112,15 @@ func (s *Store) LoadMemoryBackup() ([]MemoryEntry, error) {
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 2*1024*1024)).Decode(&rows); err != nil { return nil, err }
 	if len(rows) == 0 { return nil, nil }
 	if len(rows[0].Entries) > 1000 { return nil, fmt.Errorf("memory backup exceeds 1000-entry safety limit") }
+	raw, err := json.Marshal(rows[0].Entries)
+	if err != nil { return nil, err }
+	if rows[0].Checksum != "" && sha256Sum(raw) != rows[0].Checksum { return nil, fmt.Errorf("memory backup checksum mismatch") }
 	return rows[0].Entries, nil
 }
 
 func (s *Store) SaveMemoryBackup(entries []MemoryEntry) error {
 	if s == nil { return nil }
+	sort.Slice(entries, func(i, j int) bool { return entries[i].ModTime.Before(entries[j].ModTime) })
 	if len(entries) > 1000 { entries = entries[len(entries)-1000:] }
 	backup := memoryBackup{BackupID:"primary", Entries:entries, EntryCount:len(entries), UpdatedAt:time.Now().UTC()}
 	data, err := json.Marshal(entries)

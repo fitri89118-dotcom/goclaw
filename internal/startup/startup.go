@@ -360,6 +360,13 @@ func StartGateway(configPath, version string, opts ...Options) (*Result, error) 
 		Allowlist: cfg.Security.ExecApprovals.Allowlist,
 	}
 	tools.RegisterCoreTools(toolReg, "", execPolicy)
+	mcpConnectCtx, cancelMCPConnect := context.WithTimeout(context.Background(), 45*time.Second)
+	mcpTools, err := tools.ConnectMCPServers(mcpConnectCtx, cfg.MCP.Servers)
+	cancelMCPConnect()
+	if err != nil {
+		return nil, fmt.Errorf("initialize MCP tools: %w", err)
+	}
+	mcpTools.Register(toolReg)
 
 	// Init skill loader
 	skillLoader := skill.NewLoader()
@@ -481,6 +488,7 @@ func StartGateway(configPath, version string, opts ...Options) (*Result, error) 
 	ctx, cancelRoot := context.WithCancel(context.Background())
 	if err := chanMgr.Start(ctx); err != nil {
 		cancelRoot()
+		mcpTools.Close()
 		return nil, fmt.Errorf("start channel manager: %w", err)
 	}
 
@@ -515,6 +523,7 @@ func StartGateway(configPath, version string, opts ...Options) (*Result, error) 
 				sess := session.NewSession(agentID, "heartbeat")
 				hbToolReg := tools.NewRegistry()
 				tools.RegisterCoreTools(hbToolReg, agentWorkspace, execPolicy)
+				mcpTools.Register(hbToolReg)
 				tools.RegisterSendMessage(hbToolReg, chanMgr)
 
 				rt := &agent.Runtime{
@@ -560,6 +569,7 @@ func StartGateway(configPath, version string, opts ...Options) (*Result, error) 
 				sess := session.NewSession(agentID, "cron_"+cronJob.Name)
 				cronToolReg := tools.NewRegistry()
 				tools.RegisterCoreTools(cronToolReg, agentWorkspace, execPolicy)
+				mcpTools.Register(cronToolReg)
 				tools.RegisterSendMessage(cronToolReg, chanMgr)
 				rt := &agent.Runtime{
 					LLM:          provider,
@@ -605,6 +615,7 @@ func StartGateway(configPath, version string, opts ...Options) (*Result, error) 
 				cronSess := session.NewSession(defaultCfg.ID, "cron_"+jobName)
 				cronToolReg := tools.NewRegistry()
 				tools.RegisterCoreTools(cronToolReg, defaultCfg.Workspace, execPolicy)
+				mcpTools.Register(cronToolReg)
 				tools.RegisterSendMessage(cronToolReg, chanMgr)
 				rt := &agent.Runtime{
 					LLM:          p,
@@ -692,6 +703,7 @@ func StartGateway(configPath, version string, opts ...Options) (*Result, error) 
 	cleanup := func() {
 		if memoryBackupCancel != nil { memoryBackupCancel() }
 		cancelRoot()
+		mcpTools.Close()
 		cronScheduler.Stop()
 		for _, hb := range heartbeats {
 			hb.Stop()

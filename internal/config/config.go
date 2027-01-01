@@ -22,6 +22,7 @@ type Config struct {
 	Heartbeat HeartbeatConfig          `json:"heartbeat"`
 	Memory    MemoryConfig             `json:"memory"`
 	Cortex    CortexConfig             `json:"cortex"`
+	MCP       MCPConfig                `json:"mcp"`
 	Security  SecurityConfig           `json:"security"`
 
 	mu   sync.RWMutex
@@ -133,6 +134,20 @@ type CortexConfig struct {
 	Enabled  bool   `json:"enabled"`
 	DBPath   string `json:"dbPath"`   // path to brain.db (default: ~/.goclaw/brain.db)
 	LLMModel string `json:"llmModel"` // model for extraction/decomposition (default: gpt-4o-mini)
+}
+
+// MCPConfig defines optional remote MCP tool servers. Tool exposure is opt-in
+// through each server's allowlist.
+type MCPConfig struct {
+	Servers []MCPServerConfig `json:"servers,omitempty"`
+}
+
+type MCPServerConfig struct {
+	ID             string   `json:"id"`
+	URL            string   `json:"url"`
+	TokenEnv       string   `json:"tokenEnv,omitempty"`
+	AllowTools     []string `json:"allowTools"`
+	TimeoutSeconds int      `json:"timeoutSeconds,omitempty"`
 }
 
 type SecurityConfig struct {
@@ -286,6 +301,23 @@ func (c *Config) Validate() error {
 
 	if len(c.Agents.List) == 0 {
 		return errors.New("at least one agent must be configured")
+	}
+	if len(c.MCP.Servers) > 5 {
+		return errors.New("at most 5 MCP servers may be configured")
+	}
+	seenMCPIDs := make(map[string]struct{}, len(c.MCP.Servers))
+	for i, server := range c.MCP.Servers {
+		id := strings.TrimSpace(server.ID)
+		if id == "" {
+			return fmt.Errorf("MCP server at index %d has no id", i)
+		}
+		if _, exists := seenMCPIDs[id]; exists {
+			return fmt.Errorf("duplicate MCP server id %q", id)
+		}
+		seenMCPIDs[id] = struct{}{}
+		if server.TimeoutSeconds < 0 {
+			return fmt.Errorf("MCP server %q timeoutSeconds cannot be negative", id)
+		}
 	}
 
 	for i := range c.Agents.List {

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -75,6 +76,22 @@ func TestValidateNoModel(t *testing.T) {
 	err := cfg.Validate()
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "no model")
+}
+
+func TestValidateMCPServerIDsAndLimits(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.MCP.Servers = []MCPServerConfig{
+		{ID: "tools", URL: "https://example.test/mcp", AllowTools: []string{"search"}},
+		{ID: "tools", URL: "https://other.test/mcp", AllowTools: []string{"lookup"}},
+	}
+	require.ErrorContains(t, cfg.Validate(), "duplicate MCP server id")
+
+	cfg = DefaultConfig()
+	cfg.MCP.Servers = make([]MCPServerConfig, 6)
+	for i := range cfg.MCP.Servers {
+		cfg.MCP.Servers[i] = MCPServerConfig{ID: fmt.Sprintf("server-%d", i)}
+	}
+	require.ErrorContains(t, cfg.Validate(), "at most 5 MCP servers")
 }
 
 func TestGetAgent(t *testing.T) {

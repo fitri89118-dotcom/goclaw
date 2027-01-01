@@ -57,6 +57,7 @@ func main() {
 		versionCmd(),
 		onboardCmd(),
 		doctorCmd(),
+		mcpCmd(),
 	)
 
 	if err := rootCmd.Execute(); err != nil {

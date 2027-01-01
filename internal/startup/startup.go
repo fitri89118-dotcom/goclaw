@@ -378,7 +378,7 @@ func StartGateway(configPath, version string, opts ...Options) (*Result, error) 
 		if err := memMgr.Load(); err != nil {
 			slog.Warn("failed to load memory", "error", err)
 		}
-		if remoteStore != nil && len(memMgr.Entries()) == 0 {
+		if remoteStore != nil {
 			cloudEntries, err := remoteStore.LoadMemoryBackup()
 			if err != nil {
 				slog.Warn("could not restore memory backup from Supabase", "error", err)

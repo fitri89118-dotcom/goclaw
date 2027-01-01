@@ -422,9 +422,13 @@ func (cm *ChannelManager) handleMessage(ctx context.Context, ch channel.Channel,
 		reporter := cm.healthReporter
 		cm.mu.RUnlock()
 		if reporter != nil { reporter.ReportProviderFailure(err) }
+		chatID := msg.AccountID
+		if chatID == "" {
+			chatID = msg.SenderID
+		}
 		sendErr := ch.Send(ctx, channel.OutboundMessage{
-			ChatID: msg.SenderID,
-			Text:   "Sorry, I encountered an error. Please try again.",
+			ChatID: chatID,
+			Text:   "Maaf, GoClaw gagal memulakan tugasan ini. Sila cuba lagi sebentar.",
 		})
 		if sendErr != nil {
 			slog.Error("send error response", "error", sendErr)
@@ -451,7 +455,9 @@ func (cm *ChannelManager) handleMessage(ctx context.Context, ch channel.Channel,
 	}
 
 	if response.Len() == 0 {
-		return
+		// Never leave the user without feedback when a tool fails, times out,
+		// or the model ends a tool-only turn without producing a final answer.
+		response.WriteString("Maaf, tugasan belum menghasilkan jawapan. Sila cuba lagi; jika melibatkan laman web atau Maigret, perkhidmatan sumber mungkin sedang perlahan atau tidak tersedia.")
 	}
 
 	// Use AccountID (set by adapter to the chat ID) for replying.

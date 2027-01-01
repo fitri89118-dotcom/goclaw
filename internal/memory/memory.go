@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"path/filepath"
+	"path/filepath"\n\t"sort"
 	"strings"
 	"sync"
 	"time"
@@ -209,25 +209,42 @@ func (m *Manager) Delete(id string) error {
 
 // FormatForPrompt formats relevant memory entries for injection into the system prompt.
 func FormatForPrompt(entries []Entry) string {
-	if len(entries) == 0 {
-		return ""
-	}
-
-	var b strings.Builder
-	b.WriteString("\n\n## Relevant Memory\n\n")
-
-	for _, e := range entries {
-		b.WriteString("### ")
-		b.WriteString(e.Title)
-		b.WriteString("\n\n")
-		// Truncate long entries for prompt context
-		content := e.Content
-		if len(content) > 2000 {
-			content = content[:2000] + "\n\n[truncated]"
+	if len(entries) == 0 { return "" }
+	// AgentMemory-inspired surfacing: rank durable high-importance notes first,
+	// then newer notes. Retrieval stays BM25/local and does not require embeddings.
+	ranked := append([]Entry(nil), entries...)
+	importance := func(content string) int {
+		for _, line := range strings.Split(content, "\n") {
+			line = strings.TrimSpace(strings.ToLower(line))
+			if strings.HasPrefix(line, "importance:") {
+				var score int
+				if _, err := fmt.Sscanf(strings.TrimSpace(strings.TrimPrefix(line, "importance:")), "%d", &score); err == nil {
+					if score >= 1 && score <= 5 { return score }
+				}
+			}
 		}
-		b.WriteString(content)
-		b.WriteString("\n\n")
+		return 3
 	}
-
+	sort.SliceStable(ranked, func(i, j int) bool {
+		pi, pj := importance(ranked[i].Content), importance(ranked[j].Content)
+		if pi != pj { return pi > pj }
+		return ranked[i].ModTime.After(ranked[j].ModTime)
+	})
+	var b strings.Builder
+	b.WriteString("\n\n## Relevant Long-term Memory\n")
+	used := 0
+	const budget = 6000
+	for _, e := range ranked {
+		if used >= budget { break }
+		content := strings.TrimSpace(e.Content)
+		remaining := budget - used
+		if len(content) > remaining-100 {
+			if remaining <= 120 { break }
+			content = content[:remaining-100] + "\n[entry shortened to fit context budget]"
+		}
+		chunk := fmt.Sprintf("\n### %s\n%s\n", e.Title, content)
+		b.WriteString(chunk)
+		used += len(chunk)
+	}
 	return b.String()
 }

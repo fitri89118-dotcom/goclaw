@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +22,8 @@ type SessionInfo struct {
 }
 
 // Store handles JSONL file I/O for sessions.
+type HistoryMatch struct { SessionKey string; Role string; Timestamp int64; Text string; Score int }
+
 type Store struct {
 	baseDir string
 	mu      sync.Mutex
@@ -134,6 +137,27 @@ func (s *Store) AppendEntry(sess *Session, entry SessionEntry) {
 			slog.Error("Supabase session backup failed", "agent", sess.AgentID, "key", sess.Key, "error", err)
 		}
 	}
+}
+
+
+func (s *Store) SearchHistory(agentID, excludeKey, query string, limit int) []HistoryMatch {
+ query = strings.ToLower(strings.TrimSpace(query))
+ if query == "" || limit <= 0 { return nil }; if limit > 3 { limit = 3 }; if len(query)>512 { query=query[:512] }
+ terms := strings.FieldsFunc(query, func(r rune) bool { return !(r>='a' && r<='z' || r>='0' && r<='9') })
+ if len(terms)==0 { return nil }
+ type candidate struct { key string; entries []SessionEntry }
+ var candidates []candidate; seen:=map[string]bool{}
+ files,err:=os.ReadDir(s.sessionDir(agentID))
+ if err==nil { count:=0; for i:=len(files)-1;i>=0 && count<20;i-- { f:=files[i]; if f.IsDir() || !strings.HasSuffix(f.Name(),".jsonl") {continue}; key:=strings.TrimSuffix(f.Name(),".jsonl"); if key==excludeKey {continue}
+ data,e:=os.ReadFile(filepath.Join(s.sessionDir(agentID),f.Name())); if e!=nil || len(data)>512*1024 {continue}
+ var es []SessionEntry; for _,line:=range strings.Split(string(data),"\n") { var ent SessionEntry; if json.Unmarshal([]byte(line),&ent)==nil {es=append(es,ent)} }
+ candidates=append(candidates,candidate{key,es}); seen[key]=true; count++
+ }}
+ if s.remote!=nil { rows,e:=s.remote.listRecent(agentID,excludeKey,20); if e==nil {for _,row:=range rows {if !seen[row.Key] {candidates=append(candidates,candidate{row.Key,row.Entries})}}} else {slog.Debug("cross-session Supabase search unavailable","error",e)} }
+ var out []HistoryMatch
+ for _,c:=range candidates { for _,ent:=range c.entries { if ent.Type!=EntryTypeMessage || (ent.Role!="user" && ent.Role!="assistant") {continue}; var msg MessageData; if json.Unmarshal(ent.Data,&msg)!=nil {continue}; low:=strings.ToLower(msg.Text); score:=0; for _,term:=range terms {if strings.Contains(low,term){score++}}; if score==0 {continue}; t:=strings.TrimSpace(msg.Text); if len(t)>700 {t=t[:700]+"…"}; out=append(out,HistoryMatch{c.key,ent.Role,ent.Timestamp,t,score}) } }
+ sort.SliceStable(out,func(i,j int)bool{if out[i].Score!=out[j].Score{return out[i].Score>out[j].Score};return out[i].Timestamp>out[j].Timestamp})
+ if len(out)>limit {out=out[:limit]}; return out
 }
 
 // Create creates an empty session file on disk so it shows up in List.

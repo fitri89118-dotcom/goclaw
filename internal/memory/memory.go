@@ -218,7 +218,7 @@ func (m *Manager) Restore(entries []Entry) error {
 		if strings.TrimSpace(entry.ID) == "" || len(entry.ID) > 160 || strings.ContainsAny(entry.ID, "/\\\\") {
 			continue
 		}
-		if _, exists := m.Get(entry.ID); exists { continue }
+		if existing, exists := m.Get(entry.ID); exists && !entry.ModTime.After(existing.ModTime) { continue }
 		if err := m.Save(entry.ID, entry.Content); err != nil {
 			return err
 		}

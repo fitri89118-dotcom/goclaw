@@ -293,15 +293,19 @@ func injectMissingToolResults(msgs []llm.Message) []llm.Message {
 // to prevent context window overflow. Only affects tool result messages
 // (identified by having a ToolCallID).
 func pruneToolResults(msgs []llm.Message, maxLen int) {
+	if maxLen < 512 { maxLen = 512 }
 	for i := range msgs {
-		if msgs[i].ToolCallID != "" && len(msgs[i].Content) > maxLen {
-			originalLen := len(msgs[i].Content)
-			truncated := msgs[i].Content[:maxLen]
-			// Try to cut at a newline boundary
-			if idx := strings.LastIndex(truncated, "\n"); idx > maxLen/2 {
-				truncated = truncated[:idx]
-			}
-			msgs[i].Content = fmt.Sprintf("%s\n\n[output truncated — %d chars total]", truncated, originalLen)
-		}
+		if msgs[i].ToolCallID == "" || len(msgs[i].Content) <= maxLen { continue }
+		content := msgs[i].Content
+		originalLen := len(content)
+		// Headroom-style deterministic compaction: preserve the beginning
+		// (often schemas/summaries) and end (often final results/errors).
+		headLen := maxLen * 3 / 5
+		tailLen := maxLen - headLen
+		head := content[:headLen]
+		if idx := strings.LastIndex(head, "\n"); idx > headLen/2 { head = head[:idx] }
+		tailStart := originalLen - tailLen
+		if idx := strings.Index(content[tailStart:], "\n"); idx >= 0 && idx < tailLen/3 { tailStart += idx + 1 }
+		msgs[i].Content = fmt.Sprintf("%s\n\n[GoClaw compacted context: middle omitted; original %d chars]\n\n%s", head, originalLen, content[tailStart:])
 	}
 }

@@ -24,6 +24,8 @@ import (
 // ChannelManager bridges channel adapters to agent runtimes.
 // It listens on each registered channel, routes inbound messages to the
 // appropriate agent, runs the agent loop, and sends the response back.
+type HealthReporter interface { ReportProviderFailure(error) }
+
 type ChannelManager struct {
 	channels     map[string]channel.Channel
 	router       *router.Router
@@ -36,6 +38,7 @@ type ChannelManager struct {
 	cortex       *cortex.Cortex
 	jobScheduler tools.JobScheduler
 	dmPolicy     string // "ignore", "respond", "notify"
+	healthReporter HealthReporter
 
 	connectTimeout time.Duration // 0 means no timeout (blocks until connected)
 	cancel         context.CancelFunc
@@ -67,6 +70,22 @@ func NewChannelManager(
 		config:       cfg,
 		dmPolicy:     dmPolicy,
 	}
+}
+
+// SetHealthReporter attaches the lightweight self-monitor.
+func (cm *ChannelManager) SetHealthReporter(reporter HealthReporter) {
+	cm.mu.Lock()
+	defer cm.mu.Unlock()
+	cm.healthReporter = reporter
+}
+
+// ChannelStatus reports the current adapter status for monitoring.
+func (cm *ChannelManager) ChannelStatus(name string) channel.ChannelStatus {
+	cm.mu.RLock()
+	ch, ok := cm.channels[name]
+	cm.mu.RUnlock()
+	if !ok { return channel.StatusDisconnected }
+	return ch.Status()
 }
 
 // SetSkills sets the skill loader for the channel manager.
@@ -374,6 +393,10 @@ func (cm *ChannelManager) handleMessage(ctx context.Context, ch channel.Channel,
 	events, err := rt.Run(ctx, msg.Text, images)
 	if err != nil {
 		slog.Error("agent run error", "error", err, "agent", agentID)
+		cm.mu.RLock()
+		reporter := cm.healthReporter
+		cm.mu.RUnlock()
+		if reporter != nil { reporter.ReportProviderFailure(err) }
 		sendErr := ch.Send(ctx, channel.OutboundMessage{
 			ChatID: msg.SenderID,
 			Text:   "Sorry, I encountered an error. Please try again.",

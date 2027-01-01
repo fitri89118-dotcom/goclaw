@@ -316,11 +316,36 @@ func (cm *ChannelManager) handleMessage(ctx context.Context, ch channel.Channel,
 	if cm.jobScheduler != nil { tools.RegisterCron(toolReg, cm.jobScheduler) }
 	tools.RegisterSendMessage(toolReg, cm)
 
-	// Apply agent tool policy
+	// Apply agent tool policy. Configuring MAIGRET_URL is an explicit
+	// opt-in to the Maigret integration, so expose its tool even when an
+	// older persisted allow-list predates the integration. Explicit deny
+	// rules always take precedence.
+	allowTools := append([]string(nil), agentCfg.Tools.Allow...)
+	maigretConfigured := strings.TrimSpace(os.Getenv("MAIGRET_URL")) != ""
+	maigretDenied := false
+	for _, denied := range agentCfg.Tools.Deny {
+		if denied == "*" || denied == "maigret_username_search" {
+			maigretDenied = true
+			break
+		}
+	}
+	if maigretConfigured && !maigretDenied && len(allowTools) > 0 {
+		found := false
+		for _, allowed := range allowTools {
+			if allowed == "*" || allowed == "maigret_username_search" {
+				found = true
+				break
+			}
+		}
+		if !found {
+			allowTools = append(allowTools, "maigret_username_search")
+			slog.Info("Maigret tool enabled because MAIGRET_URL is configured")
+		}
+	}
 	var executor tools.Executor = toolReg
-	if len(agentCfg.Tools.Allow) > 0 || len(agentCfg.Tools.Deny) > 0 {
+	if len(allowTools) > 0 || len(agentCfg.Tools.Deny) > 0 {
 		executor = tools.NewFilteredRegistry(toolReg, tools.Policy{
-			Allow: agentCfg.Tools.Allow,
+			Allow: allowTools,
 			Deny:  agentCfg.Tools.Deny,
 		})
 	}

@@ -13,7 +13,6 @@ require (
 	github.com/go-telegram/bot v1.19.0
 	github.com/gorilla/websocket v1.5.3
 	github.com/mdp/qrterminal/v3 v3.2.1
-	github.com/modelcontextprotocol/go-sdk v1.7.0
 	github.com/sashabaranov/go-openai v1.41.2
 	github.com/sausheong/cortex v0.0.0-00010101000000-000000000000
 	github.com/spf13/cobra v1.10.2

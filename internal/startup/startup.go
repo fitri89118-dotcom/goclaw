@@ -655,7 +655,7 @@ func StartGateway(configPath, version string, opts ...Options) (*Result, error) 
 		}
 		if len(memMgr.Entries()) > 0 { backupMemory() }
 		go func() {
-			ticker := time.NewTicker(6 * time.Hour)
+			ticker := time.NewTicker(5 * time.Minute)
 			defer ticker.Stop()
 			for {
 				select {

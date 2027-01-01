@@ -1,6 +1,9 @@
 package tools
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestAppendMaigretFindingDeduplicatesAndRejectsUnsafeLinks(t *testing.T) {
 	var findings []maigretLiveFinding
@@ -28,7 +31,23 @@ func TestMaigretPartialResultMarksMetadata(t *testing.T) {
 	if result.Metadata["profiles_found"] != 1 {
 		t.Fatalf("expected one profile, got %#v", result.Metadata["profiles_found"])
 	}
-	if result.Output == "" {
-		t.Fatal("expected a user-facing partial result")
+	if result.Metadata["confidence_level"] != "possible_username_match" {
+		t.Fatalf("expected conservative confidence metadata, got %#v", result.Metadata["confidence_level"])
+	}
+	if !strings.Contains(result.Output, "[POSSIBLE — username match only; identity unverified]") {
+		t.Fatalf("expected each result to be marked POSSIBLE, got: %s", result.Output)
+	}
+	if !strings.Contains(result.Output, "Do not promote a result to LIKELY or CONFIRMED") {
+		t.Fatalf("expected evidence promotion guardrail, got: %s", result.Output)
+	}
+}
+
+func TestMaigretConfidenceGuideDefinesEvidenceLevels(t *testing.T) {
+	var out strings.Builder
+	writeMaigretConfidenceGuide(&out)
+	for _, level := range []string{"POSSIBLE", "LIKELY", "CONFIRMED", "UNVERIFIED"} {
+		if !strings.Contains(out.String(), level) {
+			t.Fatalf("confidence guide missing %s", level)
+		}
 	}
 }

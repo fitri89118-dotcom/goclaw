@@ -29,6 +29,21 @@ func appendMaigretFinding(findings []maigretLiveFinding, seen map[string]bool, s
 	return append(findings, maigretLiveFinding{Site: site, URL: parsed.String()})
 }
 
+// Maigret only establishes that a username-like match was observed. It cannot
+// establish account ownership, so automated findings always start as Possible.
+func maigretConfidenceLabel() string {
+	return "POSSIBLE"
+}
+
+func writeMaigretConfidenceGuide(out *strings.Builder) {
+	fmt.Fprintln(out, "\nEvidence confidence:")
+	fmt.Fprintln(out, "- POSSIBLE: username match only; ownership is not established (default for Maigret).")
+	fmt.Fprintln(out, "- LIKELY: multiple independent public sources support the same account-owner link.")
+	fmt.Fprintln(out, "- CONFIRMED: strong, direct public evidence establishes the link.")
+	fmt.Fprintln(out, "- UNVERIFIED: evidence is insufficient, inaccessible, or not independently checked.")
+	fmt.Fprintln(out, "Do not promote a result to LIKELY or CONFIRMED based only on matching usernames, display names, avatars, or Maigret output.")
+}
+
 func maigretPartialResult(username, reason string, findings []maigretLiveFinding) ToolResult {
 	var out strings.Builder
 	fmt.Fprintf(&out, "Maigret scan for %q returned partial results.\n", username)
@@ -37,15 +52,17 @@ func maigretPartialResult(username, reason string, findings []maigretLiveFinding
 	}
 	fmt.Fprintln(&out, "\nPotential public profiles observed during the scan:")
 	for _, finding := range findings {
-		fmt.Fprintf(&out, "- %s: %s\n", finding.Site, finding.URL)
+		fmt.Fprintf(&out, "- [%s — username match only; identity unverified] %s: %s\n", maigretConfidenceLabel(), finding.Site, finding.URL)
 	}
-	fmt.Fprintf(&out, "\nPartial matches: %d. A username match is not identity verification; accounts may belong to different people. Confirm each result using independent public evidence.\n", len(findings))
+	writeMaigretConfidenceGuide(&out)
+	fmt.Fprintf(&out, "\nPartial matches: %d. Each result is a lead, not proof that the account belongs to a particular person.\n", len(findings))
 	return ToolResult{
 		Output: out.String(),
 		Metadata: map[string]any{
 			"username": username,
 			"profiles_found": len(findings),
 			"partial": true,
+			"confidence_level": "possible_username_match",
 		},
 	}
 }

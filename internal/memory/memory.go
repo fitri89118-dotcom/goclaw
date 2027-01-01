@@ -250,7 +250,7 @@ func FormatForPrompt(entries []Entry) string {
 		return ranked[i].ModTime.After(ranked[j].ModTime)
 	})
 	var b strings.Builder
-	b.WriteString("\n\n## Relevant Long-term Memory\n")
+	b.WriteString("\n\n## Relevant Memory\n")
 	used := 0
 	const budget = 6000
 	for _, e := range ranked {
@@ -259,7 +259,7 @@ func FormatForPrompt(entries []Entry) string {
 		remaining := budget - used
 		if len(content) > remaining-100 {
 			if remaining <= 120 { break }
-			content = content[:remaining-100] + "\n[entry shortened to fit context budget]"
+			content = content[:remaining-100] + "\n[truncated; entry shortened to fit context budget]"
 		}
 		chunk := fmt.Sprintf("\n### %s\n%s\n", e.Title, content)
 		b.WriteString(chunk)

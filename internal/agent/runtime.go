@@ -98,6 +98,16 @@ func (r *Runtime) Run(ctx context.Context, userMsg string, images []llm.ImageCon
 				}
 			}
 
+			// Recall relevant excerpts from earlier sessions, scoped to this agent.
+			if r.Session != nil {
+				if prior := r.Session.SearchHistory(userMsg, 3); len(prior) > 0 {
+					var b strings.Builder
+					b.WriteString("\n\nRelevant excerpts from prior conversations (historical context; verify before treating as fact):")
+					for _, item := range prior { fmt.Fprintf(&b, "\n- [%s, %s] %s", item.SessionKey, item.Role, item.Text) }
+					systemPrompt += b.String()
+				}
+			}
+
 			// Inject relevant memory
 			if r.Memory != nil {
 				memEntries := r.Memory.Search(userMsg, 3)

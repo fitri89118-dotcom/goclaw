@@ -109,6 +109,7 @@ func (r *Runtime) Run(ctx context.Context, userMsg string, images []llm.ImageCon
 				if graph := r.Memory.GraphContext(userMsg, 5); graph != "" {
 					systemPrompt += graph
 				}
+				systemPrompt += "\n\nEvidence discipline: distinguish verified facts, user-reported claims, inferences, and disputed information. Never upgrade a report or inference into a verified fact. When recalling a memory, preserve its Source, Confidence, and Status metadata; if provenance is missing, say so rather than inventing it."
 			}
 
 			// Inject Cortex knowledge graph context

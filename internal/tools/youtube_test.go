@@ -1,0 +1,6 @@
+package tools
+import("context";"encoding/json";"strings";"testing")
+func TestYouTubeVideoToolSchema(t *testing.T){tool:=NewYouTubeVideoTool();if tool.Name()!="youtube_video_intelligence"{t.Fatal(tool.Name())};var v map[string]any;if err:=json.Unmarshal(tool.Parameters(),&v);err!=nil{t.Fatal(err)}}
+func TestYouTubeInputRequiresExactlyOne(t *testing.T){tool:=NewYouTubeVideoTool();for _,s:=range []string{`{}`,`{"query":"x","url":"https://youtu.be/abcdefghijk"}`}{r,e:=tool.Execute(context.Background(),json.RawMessage(s));if e!=nil||r.Error==""{t.Fatalf("expected validation error: %s",s)}}}
+func TestYouTubeVideoID(t *testing.T){cases:=[]struct{u,id string;ok bool}{{"https://youtube.com/watch?v=abcdefghijk","abcdefghijk",true},{"https://youtu.be/abcdefghijk","abcdefghijk",true},{"https://youtube.com/shorts/abcdefghijk","abcdefghijk",true},{"https://youtu.be/","",false},{"https://evil.example/watch?v=abcdefghijk","",false},{"https://youtube.com/watch?v=bad","",false}};for _,c:=range cases{id,ok:=youtubeVideoID(c.u);if id!=c.id||ok!=c.ok{t.Errorf("%s => %s,%v",c.u,id,ok)}}}
+func TestExtractPlayerResponse(t *testing.T){s:=`<script>ytInitialPlayerResponse = {"captions":{"x":"brace } in string","a":[1]}};</script>`;got,ok:=extractPlayerResponse(s);if !ok||!strings.Contains(got,"brace } in string"){t.Fatalf("bad extraction %q",got)}}

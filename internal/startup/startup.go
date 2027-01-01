@@ -344,6 +344,8 @@ func StartGateway(configPath, version string, opts ...Options) (*Result, error) 
 
 	// Ensure data directories exist
 	dataDir := config.DefaultDataDir()
+	remoteStore := persistence.NewStore()
+	if remoteStore != nil { slog.Info("Supabase reliability storage enabled", "cron_table", "goclaw_cron_jobs", "memory_backup_table", "goclaw_memory_backups") }
 	os.MkdirAll(filepath.Join(dataDir, "sessions"), 0o755)
 	os.MkdirAll(filepath.Join(dataDir, "memory"), 0o755)
 	os.MkdirAll(filepath.Join(dataDir, "skills"), 0o755)
@@ -374,6 +376,20 @@ func StartGateway(configPath, version string, opts ...Options) (*Result, error) 
 		memMgr = memory.NewManager(filepath.Join(dataDir, "memory"))
 		if err := memMgr.Load(); err != nil {
 			slog.Warn("failed to load memory", "error", err)
+		}
+		if remoteStore != nil && len(memMgr.Entries()) == 0 {
+			cloudEntries, err := remoteStore.LoadMemoryBackup()
+			if err != nil {
+				slog.Warn("could not restore memory backup from Supabase", "error", err)
+			} else if len(cloudEntries) > 0 {
+				restore := make([]memory.Entry, 0, len(cloudEntries))
+				for _, entry := range cloudEntries {
+					restore = append(restore, memory.Entry{ID:entry.ID, Title:entry.Title, Content:entry.Content, ModTime:entry.ModTime})
+				}
+				if err := memMgr.Restore(restore); err != nil { slog.Warn("could not restore memory entries", "error", err) } else {
+					slog.Info("memory entries restored from Supabase", "count", len(restore))
+				}
+			}
 		}
 	}
 
@@ -569,6 +585,7 @@ func StartGateway(configPath, version string, opts ...Options) (*Result, error) 
 		Ctx:       ctx,
 		OutputFn:  cronNotifyOutput(chanMgr),
 		StorePath: filepath.Join(dataDir, "cron-jobs.json"),
+		RemoteStore: remoteStore,
 		AgentFactory: func(jobName string) func(context.Context, string) (string, error) {
 			return func(ctx context.Context, prompt string) (string, error) {
 				defaultCfg := cfg.Agents.List[0]
@@ -610,6 +627,37 @@ func StartGateway(configPath, version string, opts ...Options) (*Result, error) 
 		cronScheduler.Start(ctx)
 	}
 
+	// Back up long-term memory immediately, then every six hours. If local
+	// storage is empty, the cloud snapshot above is restored before this runs.
+	var memoryBackupCancel context.CancelFunc
+	if memMgr != nil && remoteStore != nil {
+		backupCtx, cancelBackup := context.WithCancel(ctx)
+		memoryBackupCancel = cancelBackup
+		backupMemory := func() {
+			entries := memMgr.Entries()
+			snapshot := make([]persistence.MemoryEntry, 0, len(entries))
+			for _, entry := range entries {
+				snapshot = append(snapshot, persistence.MemoryEntry{ID:entry.ID, Title:entry.Title, Content:entry.Content, ModTime:entry.ModTime})
+			}
+			if err := remoteStore.SaveMemoryBackup(snapshot); err != nil {
+				slog.Warn("memory backup to Supabase failed", "error", err, "entries", len(snapshot))
+			} else {
+				slog.Info("memory backup to Supabase completed", "entries", len(snapshot))
+			}
+		}
+		if len(memMgr.Entries()) > 0 { backupMemory() }
+		go func() {
+			ticker := time.NewTicker(6 * time.Hour)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-backupCtx.Done(): return
+				case <-ticker.C: backupMemory()
+				}
+			}
+		}()
+	}
+
 	// Init metrics
 	metrics := gateway.NewMetrics()
 
@@ -629,6 +677,7 @@ func StartGateway(configPath, version string, opts ...Options) (*Result, error) 
 	})
 
 	cleanup := func() {
+		if memoryBackupCancel != nil { memoryBackupCancel() }
 		cronScheduler.Stop()
 		for _, hb := range heartbeats {
 			hb.Stop()

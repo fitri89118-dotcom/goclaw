@@ -174,3 +174,24 @@ func TestEstimateTokens(t *testing.T) {
 	tokens := sess.EstimateTokens()
 	assert.Greater(t, tokens, 0)
 }
+
+func TestSearchHistoryFindsOtherSessionAndExcludesCurrent(t *testing.T) {
+ dir:=t.TempDir(); store:=NewStore(dir)
+ old,err:=store.Load("agent1","older"); require.NoError(t,err)
+ old.Append(UserMessageEntry("We discussed Gemini provider fallback settings."))
+ old.Append(AssistantMessageEntry("Gemini is the primary provider and Groq is fallback."))
+ current,err:=store.Load("agent1","current"); require.NoError(t,err)
+ current.Append(UserMessageEntry("Tell me about Gemini provider"))
+ got:=current.SearchHistory("Gemini provider",3)
+ require.NotEmpty(t,got)
+ for _,m:=range got { assert.NotEqual(t,"current",m.SessionKey) }
+ assert.Contains(t,got[0].Text,"Gemini")
+}
+
+func TestSearchHistoryDoesNotCrossAgents(t *testing.T) {
+ dir:=t.TempDir(); store:=NewStore(dir)
+ other,err:=store.Load("agent2","secret"); require.NoError(t,err)
+ other.Append(UserMessageEntry("private zebra phrase"))
+ current,err:=store.Load("agent1","now"); require.NoError(t,err)
+ assert.Empty(t,current.SearchHistory("private zebra",3))
+}

@@ -22,6 +22,7 @@ import (
 	"github.com/sausheong/goclaw/internal/heartbeat"
 	"github.com/sausheong/goclaw/internal/llm"
 	"github.com/sausheong/goclaw/internal/memory"
+	"github.com/sausheong/goclaw/internal/monitor"
 	"github.com/sausheong/goclaw/internal/persistence"
 	"github.com/sausheong/goclaw/internal/router"
 	"github.com/sausheong/goclaw/internal/session"
@@ -477,10 +478,17 @@ func StartGateway(configPath, version string, opts ...Options) (*Result, error) 
 	}
 
 	// Start channel manager
-	ctx := context.Background()
+	ctx, cancelRoot := context.WithCancel(context.Background())
 	if err := chanMgr.Start(ctx); err != nil {
+		cancelRoot()
 		return nil, fmt.Errorf("start channel manager: %w", err)
 	}
+
+	selfMonitor := monitor.New(remoteStore, chanMgr, func() channel.ChannelStatus {
+		return chanMgr.ChannelStatus("telegram")
+	}, len(providers))
+	chanMgr.SetHealthReporter(selfMonitor)
+	selfMonitor.Start(ctx)
 
 	// Start heartbeat daemon for each agent if enabled
 	var heartbeats []*heartbeat.Daemon
@@ -678,6 +686,7 @@ func StartGateway(configPath, version string, opts ...Options) (*Result, error) 
 
 	cleanup := func() {
 		if memoryBackupCancel != nil { memoryBackupCancel() }
+		cancelRoot()
 		cronScheduler.Stop()
 		for _, hb := range heartbeats {
 			hb.Stop()

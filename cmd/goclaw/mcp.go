@@ -25,6 +25,7 @@ type mcpMemoryInput struct {
 	Importance int `json:"importance,omitempty" jsonschema:"importance from 1 to 5"`
 	Source string `json:"source,omitempty" jsonschema:"origin of the evidence, such as user statement or URL"`
 	Confidence string `json:"confidence,omitempty" jsonschema:"high, medium, or low"`
+	Status string `json:"status,omitempty" jsonschema:"verified, reported, inferred, or disputed"`
 }
 
 type mcpMemoryOutput struct { Result string `json:"result"` }

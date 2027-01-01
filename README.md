@@ -348,7 +348,7 @@ The naming convention is `{PROVIDER}_API_KEY` (or `{PROVIDER}_AUTH_TOKEN`), and 
         "workspace": "~/.goclaw/workspace-default",
         "system_prompt": "You are a helpful coding assistant.",  // optional: overrides IDENTITY.md
         "tools": {
-          "allow": ["read_file", "write_file", "edit_file", "bash", "web_fetch", "web_search", "browser", "send_message", "cron", "ask_agent"]
+          "allow": ["read_file", "write_file", "edit_file", "bash", "web_fetch", "web_search", "browser", "send_message", "cron", "ask_agent", "mcp_my-tools_lookup_status"]
         }
       }
     ]
@@ -364,6 +364,19 @@ The naming convention is `{PROVIDER}_API_KEY` (or `{PROVIDER}_AUTH_TOKEN`), and 
     "cli": { "enabled": true }
   },
   "memory": { "enabled": true },
+  // Optional remote MCP tools. Every exposed tool must be allowlisted here
+  // and also included in the agent's tools.allow list below.
+  "mcp": {
+    "servers": [
+      {
+        "id": "my-tools",
+        "url": "https://tools.example.com/mcp",
+        "tokenEnv": "MY_MCP_TOKEN",
+        "allowTools": ["lookup_status"],
+        "timeoutSeconds": 20
+      }
+    ]
+  },
   "heartbeat": { "enabled": true, "interval": "30m" },
   "security": {
     "execApprovals": { "level": "full" },
@@ -376,6 +389,40 @@ The naming convention is `{PROVIDER}_API_KEY` (or `{PROVIDER}_AUTH_TOKEN`), and 
 ---
 
 ## Tools
+
+### Remote MCP tools
+
+GoClaw can connect to remote MCP servers over Streamable HTTP. Connections are
+opt-in: add a server under `mcp.servers`, list the exact remote tool names in
+`allowTools`, then add the namespaced GoClaw tool (for example,
+`mcp_my-tools_lookup_status`) to an agent's `tools.allow` list. An empty
+`allowTools` list exposes nothing. Use HTTPS for remote endpoints; plain HTTP
+is accepted only for localhost. If a server needs a bearer token, keep it in an
+environment variable and set `tokenEnv` to that variable's name.
+
+GoClaw limits each server to 12 exposed tools, each call to at most 60 seconds,
+and returned text to 64 KiB. MCP connection failures are logged and do not stop
+the Telegram gateway. Remote MCP tools are also available to heartbeat and
+scheduled agents when their tool policies allow them. Treat each tool server as
+trusted code: only allow tools you intend the agent to call.
+
+```json5
+{
+  "mcp": {
+    "servers": [{
+      "id": "research",
+      "url": "https://my-mcp.example/mcp",
+      "tokenEnv": "RESEARCH_MCP_TOKEN",
+      "allowTools": ["search_public_sources"],
+      "timeoutSeconds": 20
+    }]
+  },
+  "agents": { "list": [{
+    "id": "default",
+    "tools": { "allow": ["web_search", "mcp_research_search_public_sources"] }
+  }] }
+}
+```
 
 Ten built-in tools that agents can use:
 
@@ -586,4 +633,4 @@ Per-package test coverage:
 - **Evidence-aware memory:** durable notes retain source, confidence, and status (verified, reported, inferred, disputed).
 - **Adaptive memory surfacing:** relevant notes are ranked by importance and recency, with a fixed prompt budget.
 - **Context compaction:** oversized tool outputs preserve their beginning and ending while removing the middle, avoiding an extra model call.
-- **MCP memory server:** run `goclaw mcp` to expose persistent memory through the official MCP Go SDK over stdio. This is an optional foreground command; it does not start another background service in the Telegram gateway.
+- **MCP tools:** the gateway can connect to allowlisted remote MCP servers over Streamable HTTP; run `goclaw mcp` separately to expose GoClaw memory over stdio. The CLI memory server remains a foreground command.

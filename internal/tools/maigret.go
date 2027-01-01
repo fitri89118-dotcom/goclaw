@@ -29,7 +29,38 @@ type maigretInput struct {
 var (
 	maigretCSRFPattern = regexp.MustCompile(`(?i)name=["']csrf_token["']\s+value=["']([^"']+)["']`)
 	maigretProfileLink = regexp.MustCompile(`(?i)<a[^>]+href=["']([^"']+)["'][^>]*target=["']_blank["'][^>]*>([^<]+)</a>`)
-	maigretUsernamePattern = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,64}$`)
+	maigretUsernamePattern = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_.-]{0,63}package tools
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"html"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"net/url"
+	"os"
+	"regexp"
+	"strings"
+	"time"
+)
+
+type MaigretTool struct {
+	BaseURL  string
+	Password string
+	Client   *http.Client
+}
+
+type maigretInput struct {
+	Username string `json:"username"`
+}
+
+var (
+	maigretCSRFPattern = regexp.MustCompile(`(?i)name=["']csrf_token["']\s+value=["']([^"']+)["']`)
+	maigretProfileLink = regexp.MustCompile(`(?i)<a[^>]+href=["']([^"']+)["'][^>]*target=["']_blank["'][^>]*>([^<]+)</a>`)
+	)
 )
 
 func NewMaigretTool() *MaigretTool {
